@@ -23,7 +23,7 @@ test('the bundled SDK is the package version', () => {
 
 test('creates the scene with the bundled SDK, on the element, with the default options', async () => {
   const target = element();
-  mountScene(target, { projectId: 'a', variables: { speed: 1 }, preset: 'Dark' });
+  mountScene(target, { projectId: 'a', variables: { speed: 1 }, variant: 'Dark' });
   await settle();
 
   expect(document.head.querySelector('script')).toBeNull();
@@ -33,6 +33,7 @@ test('creates the scene with the bundled SDK, on the element, with the default o
     lazyLoad: true,
     production: false,
     initialVariables: { speed: 1 },
+    initialVariant: 'Dark',
     initialPreset: 'Dark',
   });
   // Left for the scene's published settings to decide.
@@ -80,7 +81,7 @@ test('reports a missing projectId and a failed scene through onError', async () 
   ]);
 });
 
-test('syncs paused, variables and preset to the live scene without recreating it', async () => {
+test('syncs paused, variables and variant (plus legacy preset alias) to the live scene without recreating it', async () => {
   const handle = mountScene(element(), { projectId: 'a', variables: { speed: 1 } });
   await settle();
   const [scene] = scenes;
@@ -92,10 +93,15 @@ test('syncs paused, variables and preset to the live scene without recreating it
   expect(scene.setVariables).toHaveBeenLastCalledWith({ speed: 2 });
   expect(scene.paused).toBe(true);
 
-  // Variables go back on top of a newly selected preset.
-  handle.update({ projectId: 'a', variables: { speed: 2 }, preset: 'Dark', paused: true });
-  expect(scene.setPreset).toHaveBeenCalledWith('Dark');
+  // Variables go back on top of a newly selected variant.
+  handle.update({ projectId: 'a', variables: { speed: 2 }, variant: 'Dark', paused: true });
+  expect(scene.setVariant).toHaveBeenCalledWith('Dark');
   expect(scene.setVariables).toHaveBeenCalledTimes(2);
+
+  // Legacy preset alias still works.
+  handle.update({ projectId: 'a', variables: { speed: 2 }, preset: 'Light', paused: true });
+  expect(scene.setVariant).toHaveBeenLastCalledWith('Light');
+  expect(scene.setVariables).toHaveBeenCalledTimes(3);
 
   expect(scenes).toHaveLength(1);
   expect(handle.scene).toBe(scene);

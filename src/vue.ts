@@ -28,6 +28,7 @@ export const UnicornScene = defineComponent({
     ariaLabel: String,
     paused: Boolean,
     variables: Object as PropType<UnicornVariables>,
+    variant: String,
     preset: String,
     width: { type: [Number, String], default: '100%' },
     height: { type: [Number, String], default: '100%' },

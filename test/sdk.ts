@@ -9,6 +9,7 @@ function createScene(options: Record<string, any>) {
     paused: false,
     destroy: () => void (scene.destroyed = true),
     setVariables: vi.fn(),
+    setVariant: vi.fn(),
     setPreset: vi.fn(),
     emitVariableChange: (..._change: unknown[]) => {},
     onVariableChange: (callback: (...change: unknown[]) => void) => {

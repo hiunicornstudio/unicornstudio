@@ -75,32 +75,37 @@ export function mountScene(element: HTMLElement, options: UnicornSceneOptions): 
   let scene: UnicornStudioScene | null = null;
   let unsubscribe: (() => void) | undefined;
   // What the live scene currently has, so sync() sends it only what changed.
-  let applied: { paused: boolean; preset?: string; variables?: string };
+  let applied: { paused: boolean; variant?: string; variables?: string };
   // Bumped by every create and teardown, so a create that finishes late knows it was superseded.
   let run = 0;
 
-  // Without WebGL2 the SDK resolves a fallback scene that has no variable or preset methods,
+  // Without WebGL2 the SDK resolves a fallback scene that has no variable or variant methods,
   // which is why those calls are optional here and in create().
   const sync = () => {
     if (!scene) return;
     const paused = !!options.paused;
     if (paused !== applied.paused) scene.paused = paused;
 
-    const presetChanged = !!options.preset && options.preset !== applied.preset;
-    if (presetChanged) scene.setPreset?.(options.preset!);
+    const variant = options.variant ?? options.preset;
+    const variantChanged = !!variant && variant !== applied.variant;
+    if (variantChanged) {
+      if (scene.setVariant) scene.setVariant(variant);
+      else scene.setPreset?.(variant);
+    }
 
-    // A preset resets the values it covers, so explicit variables go back on top of it.
+    // A variant resets the values it covers, so explicit variables go back on top of it.
     const variables = JSON.stringify(options.variables);
-    if (options.variables && (presetChanged || variables !== applied.variables)) {
+    if (options.variables && (variantChanged || variables !== applied.variables)) {
       scene.setVariables?.(options.variables);
     }
-    applied = { paused, preset: options.preset, variables };
+    applied = { paused, variant, variables };
   };
 
   const create = async () => {
     const current = ++run;
-    const { projectId, jsonFilePath, sdkUrl, variables, preset, lazyLoad = true, production = false } = options;
-    applied = { paused: false, preset, variables: JSON.stringify(variables) };
+    const { projectId, jsonFilePath, sdkUrl, variables, variant, preset, lazyLoad = true, production = false } = options;
+    const activeVariant = variant ?? preset;
+    applied = { paused: false, variant: activeVariant, variables: JSON.stringify(variables) };
     try {
       if (!projectId && !jsonFilePath) throw new Error('UnicornScene needs a projectId or a jsonFilePath.');
       const sdk = await loadSdk(sdkUrl);
@@ -118,7 +123,8 @@ export function mountScene(element: HTMLElement, options: UnicornSceneOptions): 
         altText: options.altText,
         ariaLabel: options.ariaLabel,
         initialVariables: variables,
-        initialPreset: preset,
+        initialVariant: activeVariant,
+        initialPreset: activeVariant,
         // The bundled SDK gets the bundled 3D model renderer, loaded only by scenes with a model.
         // An SDK from sdkUrl keeps fetching the renderer released with it.
         modelRenderer: sdkUrl ? undefined : () => import('../sdk/model-renderer.js'),

@@ -6,7 +6,7 @@ The official [Unicorn Studio](https://www.unicorn.studio) components for React, 
 npm install unicornstudio
 ```
 
-The [SDK](https://github.com/hiunicornstudio/unicornstudio.js) ships inside the package, so nothing loads from a third-party CDN, and the package version is the SDK version: `unicornstudio@2.5.3` runs SDK v2.5.3. Your bundler splits the SDK into its own chunk, loaded when the first scene mounts. The 3D model renderer is a second chunk, loaded only by scenes that have a model.
+The [SDK](https://github.com/hiunicornstudio/unicornstudio.js) ships inside the package, so nothing loads from a third-party CDN, and the package version is the SDK version. Your bundler splits the SDK into its own chunk, loaded when the first scene mounts. The 3D model renderer is a second chunk, loaded only by scenes that have a model.
 
 ## React
 
@@ -88,10 +88,10 @@ Every component takes these, and they are the options object for `mountScene`.
 | `ariaLabel`    | `string`  |               | `aria-label` of the `<canvas>`.                                              |
 | `paused`       | `boolean` | `false`       | Pauses the scene.                                                            |
 | `variables`    | `object`  |               | Values for the scene's published variables.                                  |
-| `preset`       | `string`  |               | Published preset ID or name. `variables` override it.                        |
+| `variant`      | `string`  |               | Published variant ID or name (formerly `preset`, still accepted as an alias). `variables` override it. |
 | `sdkUrl`       | `string`  | bundled SDK   | Loads the SDK from this URL instead of the bundled one.                      |
 
-`paused`, `variables` and `preset` sync to the live scene when they change. Changing any other option recreates the scene.
+`paused`, `variables` and `variant` sync to the live scene when they change. Changing any other option recreates the scene.
 
 With `sdkUrl`, a scene uses the `window.UnicornStudio` already on the page if there is one, and fetches the model renderer from the URL published with the scene.
 

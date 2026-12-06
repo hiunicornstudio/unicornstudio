@@ -38,11 +38,14 @@ export interface UnicornVariableManifestEntry extends UnicornVariableDefinition 
   bindings: UnicornVariableBinding[];
 }
 
-export interface UnicornPreset {
+export interface UnicornVariant {
   id: string;
   name: string;
   values?: UnicornVariables;
 }
+
+/** @deprecated Renamed to `UnicornVariant`. */
+export type UnicornPreset = UnicornVariant;
 
 export interface UnicornLayerDescriptor {
   id: string;
@@ -85,8 +88,15 @@ export interface UnicornStudioScene {
   /** Returns an unsubscribe function. */
   onVariableChange(callback: UnicornVariableChangeCallback): () => void;
 
+  getVariants(): UnicornVariant[];
+  getVariant(idOrName: string): UnicornVariant | null;
+  setVariant(idOrName: string): UnicornStudioScene;
+
+  /** @deprecated Renamed to `getVariants()`. */
   getPresets(): UnicornPreset[];
+  /** @deprecated Renamed to `getVariant()`. */
   getPreset(idOrName: string): UnicornPreset | null;
+  /** @deprecated Renamed to `setVariant()`. */
   setPreset(idOrName: string): UnicornStudioScene;
 
   setProp(layerIdOrName: string, prop: string, value: unknown): UnicornStudioScene;
@@ -124,7 +134,9 @@ export interface UnicornSceneOptions {
   paused?: boolean;
   /** Values for the scene's published variables, synced to the live scene when they change. */
   variables?: UnicornVariables;
-  /** Published preset ID or name, synced to the live scene when it changes. `variables` override it. */
+  /** Published variant ID or name, synced to the live scene when it changes. `variables` override it. */
+  variant?: string;
+  /** @deprecated Renamed to `variant`. Still accepted as an alias. */
   preset?: string;
   onLoad?: (scene: UnicornStudioScene) => void;
   onError?: (error: Error) => void;
