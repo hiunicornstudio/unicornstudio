@@ -85,53 +85,6 @@ function _getPrototypeOf(o) {
   };
   return _getPrototypeOf(o);
 }
-function _createForOfIteratorHelper(o, allowArrayLike) {
-  var it = typeof Symbol !== "undefined" && o[Symbol.iterator] || o["@@iterator"];
-  if (!it) {
-    if (Array.isArray(o) || (it = _unsupportedIterableToArray(o)) || allowArrayLike) {
-      if (it) o = it;
-      var i = 0;
-      var F = function F2() {
-      };
-      return {
-        s: F,
-        n: function n() {
-          if (i >= o.length) return { done: true };
-          return { done: false, value: o[i++] };
-        },
-        e: function e(_e) {
-          throw _e;
-        },
-        f: F
-      };
-    }
-    throw new TypeError(
-      "Invalid attempt to iterate non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method."
-    );
-  }
-  var normalCompletion = true, didErr = false, err;
-  return {
-    s: function s() {
-      it = it.call(o);
-    },
-    n: function n() {
-      var step = it.next();
-      normalCompletion = step.done;
-      return step;
-    },
-    e: function e(_e2) {
-      didErr = true;
-      err = _e2;
-    },
-    f: function f() {
-      try {
-        if (!normalCompletion && it["return"] != null) it["return"]();
-      } finally {
-        if (didErr) throw err;
-      }
-    }
-  };
-}
 function _toConsumableArray(arr) {
   return _arrayWithoutHoles(arr) || _iterableToArray(arr) || _unsupportedIterableToArray(arr) || _nonIterableSpread();
 }
@@ -270,6 +223,7 @@ const curtainsLite = {};
       _classCallCheck(this, Texture2);
       this.curtains = curtains;
       this.gl = curtains === null || curtains === void 0 ? void 0 : curtains.gl;
+      this.renderer = curtains === null || curtains === void 0 ? void 0 : curtains.renderer;
       this.type = "Texture";
       this.userData = {};
       this.shouldUpdate = false;
@@ -288,81 +242,36 @@ const curtainsLite = {};
         width: 1,
         height: 1
       };
-      this._globalParameters = this.gl ? getTextureFormats(this.gl, options.floatingPoint) : {
+      this._globalParameters = this.renderer ? this.renderer.textureFormat(options.floatingPoint) : {
         internalFormat: 0,
         format: 0,
         type: 0
       };
-      this._sampler = {
-        texture: this.gl ? this.gl.createTexture() : null
-      };
       this._premultiplyAlpha = (_ref = options.premultiplyAlpha) !== null && _ref !== void 0 ? _ref : false;
-      if (this.gl && this._sampler.texture) {
-        this._initState();
-      }
+      this._sampler = {
+        texture: this.renderer ? this.renderer.createTexture(this) : null
+      };
       if (options.fromTexture) {
         this.copy(options.fromTexture);
       } else if (this._source) {
-        this.setSource(this._source);
+        try {
+          this.setSource(this._source);
+        } catch (error) {
+          this.remove();
+          throw error;
+        }
       } else {
         this._uploadFallback();
       }
     }
     _createClass(Texture2, [
       {
-        key: "_bind",
-        value: function _bind() {
-          this.gl.bindTexture(this.gl.TEXTURE_2D, this._sampler.texture);
-        }
-      },
-      {
-        key: "_initState",
-        value: function _initState() {
-          var gl = this.gl;
-          var filter = this._globalParameters.type === gl.FLOAT && !gl.getExtension("OES_texture_float_linear") ? gl.NEAREST : gl.LINEAR;
-          this._bind();
-          gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, this._premultiplyAlpha ? 1 : 0);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
-          gl.bindTexture(gl.TEXTURE_2D, null);
-        }
-      },
-      {
         key: "_uploadFallback",
         value: function _uploadFallback() {
-          if (!this.gl || !this._sampler.texture || this._copiedFrom) return;
-          var gl = this.gl;
-          this._bind();
-          if (this._globalParameters.type === gl.UNSIGNED_BYTE) {
-            gl.texImage2D(
-              gl.TEXTURE_2D,
-              0,
-              this._globalParameters.internalFormat,
-              1,
-              1,
-              0,
-              this._globalParameters.format,
-              this._globalParameters.type,
-              FALLBACK_PIXEL
-            );
-          } else {
-            gl.texImage2D(
-              gl.TEXTURE_2D,
-              0,
-              this._globalParameters.internalFormat,
-              1,
-              1,
-              0,
-              this._globalParameters.format,
-              this._globalParameters.type,
-              null
-            );
-          }
+          if (!this.renderer || !this._sampler.texture || this._copiedFrom) return;
+          this.renderer.uploadTexture(this, null);
           this._uploaded = true;
           this._canDraw = true;
-          gl.bindTexture(gl.TEXTURE_2D, null);
         }
       },
       {
@@ -423,43 +332,18 @@ const curtainsLite = {};
       {
         key: "_uploadSource",
         value: function _uploadSource(source) {
-          if (!this.gl || !this._sampler.texture || this._copiedFrom) return;
-          var gl = this.gl;
+          if (!this.renderer || !this._sampler.texture || this._copiedFrom) return;
           var width = source.videoWidth || source.naturalWidth || source.width || 1;
           var height = source.videoHeight || source.naturalHeight || source.height || 1;
           this._size = {
             width,
             height
           };
-          this._bind();
-          var isBitmap = typeof ImageBitmap !== "undefined" && source instanceof ImageBitmap;
-          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, isBitmap ? 0 : 1);
-          gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, !isBitmap && this._premultiplyAlpha ? 1 : 0);
-          if (gl instanceof WebGL2RenderingContext) {
-            gl.texImage2D(
-              gl.TEXTURE_2D,
-              0,
-              this._globalParameters.internalFormat,
-              this._globalParameters.format,
-              this._globalParameters.type,
-              source
-            );
-          } else {
-            gl.texImage2D(
-              gl.TEXTURE_2D,
-              0,
-              this._globalParameters.format,
-              this._globalParameters.format,
-              this._globalParameters.type,
-              source
-            );
-          }
-          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+          this.renderer.uploadTexture(this, source);
           this._sourceLoaded = true;
           this._uploaded = true;
           this._canDraw = true;
           this.sourceType = source instanceof HTMLVideoElement ? "video" : source instanceof HTMLCanvasElement ? "canvas" : "image";
-          gl.bindTexture(gl.TEXTURE_2D, null);
         }
       },
       {
@@ -480,17 +364,30 @@ const curtainsLite = {};
         key: "copy",
         value: function copy(texture) {
           if (!texture) return this;
-          this._stopVideoFrameUpdates();
+          var sameSource = this._copiedFrom === texture;
+          if (!sameSource) {
+            this._stopVideoFrameUpdates();
+            this._copiedFrom = texture;
+          }
           this._source = texture._source || null;
           this.source = this._source;
-          this._copiedFrom = texture;
           this.sourceType = texture.sourceType || "copy";
           this._sourceLoaded = !!texture._sourceLoaded;
           this._uploaded = !!texture._uploaded;
           this._canDraw = texture._canDraw !== false;
           this._sampler.texture = texture._sampler.texture;
-          this._size = _objectSpread({}, texture._size);
-          this._globalParameters = _objectSpread({}, texture._globalParameters);
+          var srcSize = texture._size;
+          if (srcSize) {
+            if (this._size) {
+              this._size.width = srcSize.width;
+              this._size.height = srcSize.height;
+            } else {
+              this._size = { width: srcSize.width, height: srcSize.height };
+            }
+          }
+          if (!sameSource || !this._globalParameters) {
+            this._globalParameters = _objectSpread({}, texture._globalParameters);
+          }
           this.shouldUpdate = !!texture.shouldUpdate;
           return this;
         }
@@ -518,8 +415,8 @@ const curtainsLite = {};
         key: "remove",
         value: function remove() {
           this._stopVideoFrameUpdates();
-          if (!this.gl || !this._sampler.texture || this._copiedFrom) return;
-          this.gl.deleteTexture(this._sampler.texture);
+          if (!this.renderer || !this._sampler.texture || this._copiedFrom) return;
+          this.renderer.deleteTexture(this);
         }
       }
     ]);
@@ -532,6 +429,7 @@ const curtainsLite = {};
       _classCallCheck(this, RenderTarget3);
       this.curtains = curtains;
       this.gl = curtains === null || curtains === void 0 ? void 0 : curtains.gl;
+      this.renderer = curtains === null || curtains === void 0 ? void 0 : curtains.renderer;
       this.type = "RenderTarget";
       this.userData = {};
       this._depth = !!options.depth;
@@ -608,96 +506,29 @@ const curtainsLite = {};
       {
         key: "_initRenderTarget",
         value: function _initRenderTarget() {
-          if (!this.gl) return;
-          var gl = this.gl;
+          if (!this.renderer) return;
           this._setSize();
-          if (!this._frameBuffer) {
-            this._frameBuffer = gl.createFramebuffer();
-          }
+          this.renderer.allocateRenderTarget(this);
           var texture = this.getTexture();
           if (!texture) return;
-          gl.bindFramebuffer(gl.FRAMEBUFFER, this._frameBuffer);
-          gl.bindTexture(gl.TEXTURE_2D, texture._sampler.texture);
-          gl.texImage2D(
-            gl.TEXTURE_2D,
-            0,
-            texture._globalParameters.internalFormat,
-            this._size.width,
-            this._size.height,
-            0,
-            texture._globalParameters.format,
-            texture._globalParameters.type,
-            null
-          );
           texture._size = _objectSpread({}, this._size);
           texture._sourceLoaded = true;
           texture._uploaded = true;
           texture._canDraw = true;
           texture.sourceType = "fbo";
-          gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture._sampler.texture, 0);
-          if (this._depth) {
-            if (!this._depthBuffer) {
-              this._depthBuffer = gl.createRenderbuffer();
-            }
-            gl.bindRenderbuffer(gl.RENDERBUFFER, this._depthBuffer);
-            gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, this._size.width, this._size.height);
-            gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this._depthBuffer);
-            gl.bindRenderbuffer(gl.RENDERBUFFER, null);
-          }
-          gl.bindTexture(gl.TEXTURE_2D, null);
-          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         }
       },
       {
         key: "resize",
         value: function resize() {
-          if (!this.gl) return;
+          if (!this.renderer) return;
           var previousWidth = this._size.width;
           var previousHeight = this._size.height;
           this._setSize();
           if (previousWidth === this._size.width && previousHeight === this._size.height && this._frameBuffer) {
             return;
           }
-          if (!this._frameBuffer) {
-            this._initRenderTarget();
-            return;
-          }
-          var texture = this.getTexture();
-          if (!texture) return;
-          var gl = this.gl;
-          gl.bindFramebuffer(gl.FRAMEBUFFER, this._frameBuffer);
-          gl.bindTexture(gl.TEXTURE_2D, texture._sampler.texture);
-          gl.texImage2D(
-            gl.TEXTURE_2D,
-            0,
-            texture._globalParameters.internalFormat,
-            this._size.width,
-            this._size.height,
-            0,
-            texture._globalParameters.format,
-            texture._globalParameters.type,
-            null
-          );
-          texture._size = _objectSpread({}, this._size);
-          texture._sourceLoaded = true;
-          texture._uploaded = true;
-          texture._canDraw = true;
-          texture.sourceType = "fbo";
-          gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture._sampler.texture, 0);
-          if (this._depth) {
-            if (!this._depthBuffer) {
-              this._depthBuffer = gl.createRenderbuffer();
-            }
-            gl.bindRenderbuffer(gl.RENDERBUFFER, this._depthBuffer);
-            gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, this._size.width, this._size.height);
-            gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this._depthBuffer);
-            gl.bindRenderbuffer(gl.RENDERBUFFER, null);
-          }
-          gl.bindTexture(gl.TEXTURE_2D, null);
-          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-          if (this.curtains && this.curtains.renderer) {
-            this.curtains.renderer.state.frameBufferID = null;
-          }
+          this._initRenderTarget();
         }
       },
       {
@@ -710,15 +541,7 @@ const curtainsLite = {};
         key: "remove",
         value: function remove() {
           var _this$curtains, _this = this;
-          if (!this.gl) return;
-          if (this._depthBuffer) {
-            this.gl.deleteRenderbuffer(this._depthBuffer);
-            this._depthBuffer = null;
-          }
-          if (this._frameBuffer) {
-            this.gl.deleteFramebuffer(this._frameBuffer);
-            this._frameBuffer = null;
-          }
+          if (this.renderer) this.renderer.deleteRenderTarget(this);
           this.textures.forEach(function(texture) {
             return texture.remove();
           });
@@ -745,6 +568,375 @@ const curtainsLite = {};
     if (typeof container === "string") return document.querySelector(container);
     return container;
   }
+  function createGLRenderer(curtains, contextAttributes) {
+    var gl = curtains.canvas.getContext("webgl2", contextAttributes) || curtains.canvas.getContext("webgl", contextAttributes);
+    if (gl instanceof WebGL2RenderingContext) {
+      gl.getExtension("EXT_color_buffer_float");
+      gl.getExtension("OES_texture_float_linear");
+    } else {
+      gl.getExtension("OES_texture_half_float");
+      gl.getExtension("OES_texture_half_float_linear");
+      gl.getExtension("OES_texture_float");
+      gl.getExtension("OES_texture_float_linear");
+    }
+    var rendererState = {
+      currentProgramID: null,
+      currentGeometryID: null,
+      forceBufferUpdate: false,
+      depthTest: null,
+      blending: null,
+      cullFace: null,
+      frameBufferID: null,
+      // The target the last plane drew into this frame (null for the screen).
+      drawTarget: null,
+      activeTexture: null,
+      flipY: null,
+      premultiplyAlpha: null
+    };
+    var renderer = {
+      gl,
+      premultipliedAlpha: contextAttributes.premultipliedAlpha,
+      state: rendererState,
+      parallelCompile: curtains.options.parallelShaderCompile ? gl.getExtension("KHR_parallel_shader_compile") : null,
+      setDepthTest: function setDepthTest(depthTest) {
+        if (depthTest && !rendererState.depthTest) {
+          rendererState.depthTest = depthTest;
+          gl.enable(gl.DEPTH_TEST);
+        } else if (!depthTest && rendererState.depthTest) {
+          rendererState.depthTest = depthTest;
+          gl.disable(gl.DEPTH_TEST);
+        }
+      },
+      setDepthFunc: function setDepthFunc() {
+        gl.depthFunc(gl.LEQUAL);
+      },
+      setBlending: function setBlending() {
+        var enableBlending = arguments.length > 0 && arguments[0] !== void 0 ? arguments[0] : false;
+        if (enableBlending && !rendererState.blending) {
+          rendererState.blending = enableBlending;
+          gl.enable(gl.BLEND);
+        } else if (!enableBlending && rendererState.blending) {
+          rendererState.blending = enableBlending;
+          gl.disable(gl.BLEND);
+        }
+      },
+      // dstFactor, the name of a GL blend factor, replaces the destination colour factor of
+      // premultiplied blending for a layer drawing its blend mode in place.
+      setBlendFunc: function setBlendFunc(dstFactor) {
+        gl.enable(gl.BLEND);
+        if (dstFactor) {
+          gl.blendFuncSeparate(gl.ONE, gl[dstFactor], gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        } else if (this.premultipliedAlpha) {
+          gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        } else {
+          gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        }
+      },
+      setFaceCulling: function setFaceCulling(cullFace) {
+        if (rendererState.cullFace === cullFace) return;
+        rendererState.cullFace = cullFace;
+        if (cullFace === "none") {
+          gl.disable(gl.CULL_FACE);
+        } else {
+          var faceCulling = cullFace === "front" ? gl.FRONT : gl.BACK;
+          gl.enable(gl.CULL_FACE);
+          gl.cullFace(faceCulling);
+        }
+      },
+      useProgram: function useProgram(program) {
+        if (!program) return;
+        var programId = program.id !== void 0 ? program.id : program;
+        var glProgram = program.program || program;
+        if (rendererState.currentProgramID === null || rendererState.currentProgramID !== programId) {
+          gl.useProgram(glProgram);
+          rendererState.currentProgramID = programId;
+        }
+      },
+      bindFrameBuffer: function bindFrameBuffer(target) {
+        var shouldInit = arguments.length > 1 && arguments[1] !== void 0 ? arguments[1] : false;
+        if (target && shouldInit && !target._frameBuffer) {
+          target._initRenderTarget();
+        }
+        var bufferId = target ? target.index !== void 0 ? target.index : target._frameBuffer : null;
+        if (bufferId !== rendererState.frameBufferID) {
+          gl.bindFramebuffer(gl.FRAMEBUFFER, target ? target._frameBuffer : null);
+          rendererState.frameBufferID = bufferId;
+        }
+      },
+      resize: function resize(width, height) {
+        gl.viewport(0, 0, width, height);
+      },
+      // Hosts toggle depth testing and blending on the context directly, so every frame starts from
+      // a known state with renderer.state in sync: planes rely on it to switch depth testing and to
+      // save/restore blending around their draws.
+      beginFrame: function beginFrame() {
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        gl.disable(gl.DEPTH_TEST);
+        rendererState.depthTest = false;
+        gl.disable(gl.BLEND);
+        rendererState.blending = false;
+        rendererState.drawTarget = null;
+        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      },
+      endFrame: function endFrame() {
+      },
+      textureFormat: function textureFormat(floatingPoint) {
+        return getTextureFormats(gl, floatingPoint);
+      },
+      createTexture: function createTexture(texture) {
+        var handle = gl.createTexture();
+        if (!handle) return null;
+        var filter = texture._globalParameters.type === gl.FLOAT && !gl.getExtension("OES_texture_float_linear") ? gl.NEAREST : gl.LINEAR;
+        gl.bindTexture(gl.TEXTURE_2D, handle);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, texture._premultiplyAlpha ? 1 : 0);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        return handle;
+      },
+      // A null source uploads the 1x1 transparent fallback.
+      uploadTexture: function uploadTexture(texture, source) {
+        var params = texture._globalParameters;
+        gl.bindTexture(gl.TEXTURE_2D, texture._sampler.texture);
+        try {
+          if (!source) {
+            gl.texImage2D(
+              gl.TEXTURE_2D,
+              0,
+              params.internalFormat,
+              1,
+              1,
+              0,
+              params.format,
+              params.type,
+              params.type === gl.UNSIGNED_BYTE ? FALLBACK_PIXEL : null
+            );
+          } else {
+            var isBitmap = typeof ImageBitmap !== "undefined" && source instanceof ImageBitmap;
+            gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, isBitmap ? 0 : 1);
+            gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, !isBitmap && texture._premultiplyAlpha ? 1 : 0);
+            try {
+              if (gl instanceof WebGL2RenderingContext) {
+                gl.texImage2D(gl.TEXTURE_2D, 0, params.internalFormat, params.format, params.type, source);
+              } else {
+                gl.texImage2D(gl.TEXTURE_2D, 0, params.format, params.format, params.type, source);
+              }
+            } finally {
+              gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+            }
+          }
+        } finally {
+          gl.bindTexture(gl.TEXTURE_2D, null);
+        }
+      },
+      deleteTexture: function deleteTexture(texture) {
+        gl.deleteTexture(texture._sampler.texture);
+      },
+      // (Re)allocates the target's color texture, and depth buffer when it has one, at target._size.
+      allocateRenderTarget: function allocateRenderTarget(target) {
+        if (!target._frameBuffer) {
+          target._frameBuffer = gl.createFramebuffer();
+        }
+        var texture = target.getTexture();
+        if (!texture) return;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, target._frameBuffer);
+        gl.bindTexture(gl.TEXTURE_2D, texture._sampler.texture);
+        gl.texImage2D(
+          gl.TEXTURE_2D,
+          0,
+          texture._globalParameters.internalFormat,
+          target._size.width,
+          target._size.height,
+          0,
+          texture._globalParameters.format,
+          texture._globalParameters.type,
+          null
+        );
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture._sampler.texture, 0);
+        if (target._depth) {
+          if (!target._depthBuffer) {
+            target._depthBuffer = gl.createRenderbuffer();
+          }
+          gl.bindRenderbuffer(gl.RENDERBUFFER, target._depthBuffer);
+          gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, target._size.width, target._size.height);
+          gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, target._depthBuffer);
+          gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+        }
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        rendererState.frameBufferID = null;
+      },
+      deleteRenderTarget: function deleteRenderTarget(target) {
+        if (target._depthBuffer) {
+          gl.deleteRenderbuffer(target._depthBuffer);
+          target._depthBuffer = null;
+        }
+        if (target._frameBuffer) {
+          gl.deleteFramebuffer(target._frameBuffer);
+          target._frameBuffer = null;
+        }
+      },
+      clearRenderTarget: function clearRenderTarget(target) {
+        renderer.bindFrameBuffer(target, true);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        renderer.bindFrameBuffer(null);
+      },
+      // Copies width x height of the source's color, or the canvas's without a source, into the
+      // destination. WebGL1 has no blit, so hosts skip the copy where this is null.
+      blitRenderTarget: typeof gl.blitFramebuffer === "function" ? function blitRenderTarget(source, dest, width, height) {
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, source ? source._frameBuffer : null);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, dest._frameBuffer);
+        gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+        rendererState.frameBufferID = null;
+      } : null,
+      createGeometry: function createGeometry(geometry) {
+        var upload = function upload2(type, data) {
+          var buffer = gl.createBuffer();
+          gl.bindBuffer(type, buffer);
+          gl.bufferData(type, data, gl.STATIC_DRAW);
+          gl.bindBuffer(type, null);
+          return buffer;
+        };
+        return {
+          positionBuffer: upload(gl.ARRAY_BUFFER, geometry.positions),
+          uvBuffer: upload(gl.ARRAY_BUFFER, geometry.uvs),
+          indexBuffer: geometry.indices ? upload(gl.ELEMENT_ARRAY_BUFFER, geometry.indices) : null,
+          indexCount: geometry.indexCount,
+          indexType: geometry.indices instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT,
+          vertexCount: geometry.vertexCount
+        };
+      },
+      createProgram: function createProgram(plane) {
+        return startProgram(gl, plane._vertexShader, plane._fragmentShader);
+      },
+      // Asking for completion doesn't block; any other query on a compiling program waits it out.
+      isCompiling: function isCompiling(pending) {
+        return !gl.getProgramParameter(pending.program, renderer.parallelCompile.COMPLETION_STATUS_KHR);
+      },
+      linkProgram: function linkProgram(plane, pending) {
+        plane._program = finishProgram(gl, pending);
+        plane._positionLocation = gl.getAttribLocation(plane._program, "aVertexPosition");
+        plane._uvLocation = gl.getAttribLocation(plane._program, "aTextureCoord");
+        plane._mvMatrixLocation = gl.getUniformLocation(plane._program, "uMVMatrix");
+        plane._pMatrixLocation = gl.getUniformLocation(plane._program, "uPMatrix");
+        plane._texMatrixLocation = gl.getUniformLocation(plane._program, "uTextureMatrix");
+      },
+      deletePlane: function deletePlane(plane) {
+        if (plane._geometry) {
+          gl.deleteBuffer(plane._geometry.positionBuffer);
+          gl.deleteBuffer(plane._geometry.uvBuffer);
+          gl.deleteBuffer(plane._geometry.indexBuffer);
+        }
+        if (plane._program) {
+          gl.deleteProgram(plane._program);
+        }
+        if (plane._pendingProgram) {
+          gl.deleteShader(plane._pendingProgram.vertexShader);
+          gl.deleteShader(plane._pendingProgram.fragmentShader);
+          gl.deleteProgram(plane._pendingProgram.program);
+        }
+      },
+      bindAttributes: function bindAttributes(plane) {
+        var geometry = plane._geometry;
+        if (!geometry) return;
+        if (plane._positionLocation >= 0) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, geometry.positionBuffer);
+          gl.enableVertexAttribArray(plane._positionLocation);
+          gl.vertexAttribPointer(plane._positionLocation, 3, gl.FLOAT, false, 0, 0);
+        }
+        if (plane._uvLocation >= 0) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, geometry.uvBuffer);
+          gl.enableVertexAttribArray(plane._uvLocation);
+          gl.vertexAttribPointer(plane._uvLocation, 2, gl.FLOAT, false, 0, 0);
+        }
+        if (geometry.indexBuffer) {
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, geometry.indexBuffer);
+        }
+      },
+      bindUniforms: function bindUniforms(plane) {
+        if (!plane._program) return;
+        gl.useProgram(plane._program);
+        Object.keys(plane.uniforms).forEach(function(key) {
+          var uniform = plane.uniforms[key];
+          if (!uniform) return;
+          var location = plane._uniformLocations.get(key);
+          if (location === void 0) {
+            location = gl.getUniformLocation(plane._program, uniform.name || key);
+            plane._uniformLocations.set(key, location);
+          }
+          setUniform(gl, location, uniform.type, uniform.value);
+        });
+      },
+      bindTextures: function bindTextures(plane) {
+        var index = 0;
+        plane.textures.forEach(function(texture) {
+          if (!(texture && texture._sampler && texture._sampler.texture)) return;
+          var location = plane._samplerLocations.get(texture._samplerName);
+          if (location === void 0) {
+            location = gl.getUniformLocation(plane._program, texture._samplerName);
+            plane._samplerLocations.set(texture._samplerName, location);
+          }
+          if (location == null) return;
+          gl.activeTexture(gl.TEXTURE0 + index);
+          gl.bindTexture(gl.TEXTURE_2D, texture._sampler.texture);
+          gl.uniform1i(location, index);
+          index++;
+        });
+      },
+      drawPlane: function drawPlane(plane) {
+        var target = plane.target;
+        var canvas = curtains.canvas;
+        var switchesTarget = rendererState.drawTarget !== target;
+        rendererState.drawTarget = target;
+        if (target) {
+          renderer.bindFrameBuffer(target, true);
+          gl.viewport(
+            0,
+            0,
+            target._size && target._size.width || canvas.width,
+            target._size && target._size.height || canvas.height
+          );
+          if (target._clear !== false && switchesTarget) {
+            gl.clearColor(0, 0, 0, 0);
+            gl.clear(gl.COLOR_BUFFER_BIT | (target._depth ? gl.DEPTH_BUFFER_BIT : 0));
+          }
+        } else {
+          renderer.bindFrameBuffer(null);
+          gl.viewport(0, 0, canvas.width, canvas.height);
+        }
+        renderer.setDepthTest(plane._depthTest);
+        gl.useProgram(plane._program);
+        if (plane._mvMatrixLocation) {
+          gl.uniformMatrix4fv(plane._mvMatrixLocation, false, IDENTITY_MAT4);
+        }
+        if (plane._pMatrixLocation) {
+          gl.uniformMatrix4fv(plane._pMatrixLocation, false, IDENTITY_MAT4);
+        }
+        if (plane._texMatrixLocation) {
+          gl.uniformMatrix4fv(plane._texMatrixLocation, false, IDENTITY_MAT4);
+        }
+        renderer.bindAttributes(plane);
+        renderer.bindUniforms(plane);
+        renderer.bindTextures(plane);
+        if (plane._geometry.indexBuffer) {
+          gl.drawElements(gl.TRIANGLES, plane._geometry.indexCount, plane._geometry.indexType, 0);
+        } else {
+          gl.drawArrays(gl.TRIANGLES, 0, plane._geometry.vertexCount);
+        }
+        renderer.bindFrameBuffer(null);
+        gl.viewport(0, 0, canvas.width, canvas.height);
+      }
+    };
+    renderer.setBlendFunc();
+    renderer.setDepthFunc();
+    renderer.setDepthTest(false);
+    return renderer;
+  }
   var Curtains2 = /* @__PURE__ */ function() {
     function Curtains3() {
       var _options$antialias, _options$premultiplie2, _this2 = this;
@@ -766,16 +958,21 @@ const curtainsLite = {};
         premultipliedAlpha: (_options$premultiplie2 = options.premultipliedAlpha) !== null && _options$premultiplie2 !== void 0 ? _options$premultiplie2 : true,
         preserveDrawingBuffer: false
       };
-      this.gl = this.canvas.getContext("webgl2", contextAttributes) || this.canvas.getContext("webgl", contextAttributes);
-      if (this.gl instanceof WebGL2RenderingContext) {
-        this.gl.getExtension("EXT_color_buffer_float");
-        this.gl.getExtension("OES_texture_float_linear");
-      } else {
-        this.gl.getExtension("OES_texture_half_float");
-        this.gl.getExtension("OES_texture_half_float_linear");
-        this.gl.getExtension("OES_texture_float");
-        this.gl.getExtension("OES_texture_float_linear");
-      }
+      this.renderer = (options.renderer || createGLRenderer)(this, contextAttributes);
+      this.gl = this.renderer.gl || null;
+      this.renderer.nextRender = {
+        queue: [],
+        add: function add(callback) {
+          if (typeof callback === "function") this.queue.push(callback);
+          return callback;
+        },
+        execute: function execute() {
+          var pending = this.queue.splice(0, this.queue.length);
+          pending.forEach(function(callback) {
+            callback();
+          });
+        }
+      };
       this.planes = [];
       this.renderTargets = [];
       this.pixelRatio = options.pixelRatio || 1;
@@ -784,120 +981,6 @@ const curtainsLite = {};
       this._errorCallbacks = [];
       this._contextLostCallbacks = [];
       this._contextRestoredCallbacks = [];
-      var rendererState = {
-        currentProgramID: null,
-        currentGeometryID: null,
-        forceBufferUpdate: false,
-        depthTest: null,
-        blending: null,
-        cullFace: null,
-        frameBufferID: null,
-        // The target the last plane drew into this frame (null for the screen).
-        drawTarget: null,
-        activeTexture: null,
-        flipY: null,
-        premultiplyAlpha: null
-      };
-      this.renderer = {
-        gl: this.gl,
-        premultipliedAlpha: contextAttributes.premultipliedAlpha,
-        state: rendererState,
-        // One-shot work deferred to the start of the next render. Draining a snapshot means a
-        // callback that queues more work runs on the following render rather than recursing,
-        // which matches the full build's deferred queue without its setTimeout.
-        nextRender: {
-          queue: [],
-          add: function add(callback) {
-            if (typeof callback === "function") this.queue.push(callback);
-            return callback;
-          },
-          execute: function execute() {
-            var pending = this.queue.splice(0, this.queue.length);
-            pending.forEach(function(callback) {
-              callback();
-            });
-          }
-        },
-        setDepthTest: function setDepthTest(depthTest) {
-          if (!_this2.gl) return;
-          if (depthTest && !rendererState.depthTest) {
-            rendererState.depthTest = depthTest;
-            _this2.gl.enable(_this2.gl.DEPTH_TEST);
-          } else if (!depthTest && rendererState.depthTest) {
-            rendererState.depthTest = depthTest;
-            _this2.gl.disable(_this2.gl.DEPTH_TEST);
-          }
-        },
-        setDepthFunc: function setDepthFunc() {
-          if (!_this2.gl) return;
-          _this2.gl.depthFunc(_this2.gl.LEQUAL);
-        },
-        setBlending: function setBlending() {
-          var enableBlending = arguments.length > 0 && arguments[0] !== void 0 ? arguments[0] : false;
-          if (!_this2.gl) return;
-          if (enableBlending && !rendererState.blending) {
-            rendererState.blending = enableBlending;
-            _this2.gl.enable(_this2.gl.BLEND);
-          } else if (!enableBlending && rendererState.blending) {
-            rendererState.blending = enableBlending;
-            _this2.gl.disable(_this2.gl.BLEND);
-          }
-        },
-        setBlendFunc: function setBlendFunc() {
-          if (!_this2.gl) return;
-          _this2.gl.enable(_this2.gl.BLEND);
-          if (this.premultipliedAlpha) {
-            _this2.gl.blendFuncSeparate(
-              _this2.gl.ONE,
-              _this2.gl.ONE_MINUS_SRC_ALPHA,
-              _this2.gl.ONE,
-              _this2.gl.ONE_MINUS_SRC_ALPHA
-            );
-          } else {
-            _this2.gl.blendFuncSeparate(
-              _this2.gl.SRC_ALPHA,
-              _this2.gl.ONE_MINUS_SRC_ALPHA,
-              _this2.gl.ONE,
-              _this2.gl.ONE_MINUS_SRC_ALPHA
-            );
-          }
-        },
-        setFaceCulling: function setFaceCulling(cullFace) {
-          if (!_this2.gl || rendererState.cullFace === cullFace) return;
-          rendererState.cullFace = cullFace;
-          if (cullFace === "none") {
-            _this2.gl.disable(_this2.gl.CULL_FACE);
-          } else {
-            var faceCulling = cullFace === "front" ? _this2.gl.FRONT : _this2.gl.BACK;
-            _this2.gl.enable(_this2.gl.CULL_FACE);
-            _this2.gl.cullFace(faceCulling);
-          }
-        },
-        useProgram: function useProgram(program) {
-          if (!_this2.gl || !program) return;
-          var programId = program.id !== void 0 ? program.id : program;
-          var glProgram = program.program || program;
-          if (rendererState.currentProgramID === null || rendererState.currentProgramID !== programId) {
-            _this2.gl.useProgram(glProgram);
-            rendererState.currentProgramID = programId;
-          }
-        },
-        bindFrameBuffer: function bindFrameBuffer(target) {
-          var shouldInit = arguments.length > 1 && arguments[1] !== void 0 ? arguments[1] : false;
-          if (!_this2.gl) return;
-          if (target && shouldInit && !target._frameBuffer) {
-            target._initRenderTarget();
-          }
-          var bufferId = target ? target.index !== void 0 ? target.index : target._frameBuffer : null;
-          if (bufferId !== rendererState.frameBufferID) {
-            _this2.gl.bindFramebuffer(_this2.gl.FRAMEBUFFER, target ? target._frameBuffer : null);
-            rendererState.frameBufferID = bufferId;
-          }
-        }
-      };
-      this.renderer.setBlendFunc();
-      this.renderer.setDepthFunc();
-      this.renderer.setDepthTest(false);
       this._onContextLost = function(event) {
         event.preventDefault();
         _this2._contextLostCallbacks.forEach(function(cb) {
@@ -960,7 +1043,7 @@ const curtainsLite = {};
         key: "requestRender",
         value: function requestRender() {
           var _this3 = this;
-          if (!this.gl || this._renderRequestID !== null) return;
+          if (!this.renderer || this._renderRequestID !== null) return;
           this._renderRequestID = requestAnimationFrame(function() {
             _this3._renderRequestID = null;
             if (_this3.planes.some(function(plane) {
@@ -992,8 +1075,8 @@ const curtainsLite = {};
           var height = Math.max(1, Math.round(this.container.clientHeight * this.pixelRatio * this.renderingScale));
           this.canvas.width = width;
           this.canvas.height = height;
-          if (this.gl) {
-            this.gl.viewport(0, 0, width, height);
+          if (this.renderer) {
+            this.renderer.resize(width, height);
           }
           this.renderTargets.slice().forEach(function(target) {
             if (target && typeof target.resize === "function") {
@@ -1005,10 +1088,9 @@ const curtainsLite = {};
       {
         key: "render",
         value: function render() {
-          if (!this.gl) return;
+          if (!this.renderer) return;
           this.renderer.nextRender.execute();
-          var gl = this.gl;
-          gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+          this.renderer.beginFrame();
           var sortedPlanes = _toConsumableArray(this.planes).filter(function(plane) {
             return plane.visible !== false;
           }).sort(function(a, b) {
@@ -1033,18 +1115,11 @@ const curtainsLite = {};
           var screenPlanes = regularPlanes.filter(function(plane) {
             return !plane.target;
           });
-          gl.disable(gl.DEPTH_TEST);
-          this.renderer.state.depthTest = false;
-          gl.disable(gl.BLEND);
-          this.renderer.state.blending = false;
-          this.renderer.state.drawTarget = null;
           pingPongPlanes.forEach(function(plane) {
             if (plane._canDraw === false) return;
             plane._render();
           });
-          gl.enable(gl.BLEND);
-          this.renderer.state.blending = true;
-          gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+          this.renderer.setBlending(true);
           renderTargetPlanes.forEach(function(plane) {
             if (plane._canDraw === false) return;
             plane._render();
@@ -1053,6 +1128,7 @@ const curtainsLite = {};
             if (plane._canDraw === false) return;
             plane._render();
           });
+          this.renderer.endFrame();
         }
       },
       {
@@ -1068,6 +1144,7 @@ const curtainsLite = {};
           this.renderTargets.slice().forEach(function(target) {
             return target.remove();
           });
+          if (this.renderer && this.renderer.dispose) this.renderer.dispose();
           if (this.canvas) {
             this.canvas.removeEventListener("webglcontextlost", this._onContextLost);
             this.canvas.removeEventListener("webglcontextrestored", this._onContextRestored);
@@ -1136,10 +1213,10 @@ const curtainsLite = {};
     }
     return program;
   }
-  function createGridGeometry(gl) {
-    var widthSegments = arguments.length > 1 && arguments[1] !== void 0 ? arguments[1] : 1;
-    var heightSegments = arguments.length > 2 && arguments[2] !== void 0 ? arguments[2] : 1;
-    var independentGeometry = arguments.length > 3 && arguments[3] !== void 0 ? arguments[3] : false;
+  function createGridGeometry() {
+    var widthSegments = arguments.length > 0 && arguments[0] !== void 0 ? arguments[0] : 1;
+    var heightSegments = arguments.length > 1 && arguments[1] !== void 0 ? arguments[1] : 1;
+    var independentGeometry = arguments.length > 2 && arguments[2] !== void 0 ? arguments[2] : false;
     var wSeg = Math.max(1, Math.floor(widthSegments));
     var hSeg = Math.max(1, Math.floor(heightSegments));
     if (independentGeometry) {
@@ -1174,17 +1251,10 @@ const curtainsLite = {};
           independentUvs.push(u0, v0, u1, v0, u0, v1, u0, v1, u1, v0, u1, v1);
         }
       }
-      var independentPositionBuffer = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, independentPositionBuffer);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(independentPositions), gl.STATIC_DRAW);
-      var independentUvBuffer = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, independentUvBuffer);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(independentUvs), gl.STATIC_DRAW);
-      gl.bindBuffer(gl.ARRAY_BUFFER, null);
       return {
-        positionBuffer: independentPositionBuffer,
-        uvBuffer: independentUvBuffer,
-        indexBuffer: null,
+        positions: new Float32Array(independentPositions),
+        uvs: new Float32Array(independentUvs),
+        indices: null,
         vertexCount: wSeg * hSeg * 6
       };
     }
@@ -1224,23 +1294,11 @@ const curtainsLite = {};
         indices[i++] = br;
       }
     }
-    var positionBuffer = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, positions, gl.STATIC_DRAW);
-    var uvBuffer = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, uvBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, uvs, gl.STATIC_DRAW);
-    var indexBuffer = gl.createBuffer();
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
-    gl.bindBuffer(gl.ARRAY_BUFFER, null);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
     return {
-      positionBuffer,
-      uvBuffer,
-      indexBuffer,
-      indexCount,
-      indexType: useUint32 ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT
+      positions,
+      uvs,
+      indices,
+      indexCount
     };
   }
   function setUniform(gl, location, type, value) {
@@ -1332,6 +1390,7 @@ const curtainsLite = {};
       this.type = "Plane";
       this.curtains = curtains;
       this.gl = curtains === null || curtains === void 0 ? void 0 : curtains.gl;
+      this.renderer = curtains === null || curtains === void 0 ? void 0 : curtains.renderer;
       this.htmlElement = htmlElement || (curtains === null || curtains === void 0 ? void 0 : curtains.container) || null;
       this.userData = {};
       this.visible = true;
@@ -1353,7 +1412,6 @@ const curtainsLite = {};
       this._geometry = null;
       this._program = null;
       this._pendingProgram = null;
-      this._parallelCompile = null;
       this._positionLocation = -1;
       this._uvLocation = -1;
       this._mvMatrixLocation = null;
@@ -1383,18 +1441,13 @@ const curtainsLite = {};
       {
         key: "_init",
         value: function _init(params) {
-          if (!this.gl) return;
-          var options = this.curtains && this.curtains.options;
-          this._parallelCompile = options && options.parallelShaderCompile ? this.gl.getExtension("KHR_parallel_shader_compile") : null;
+          if (!this.renderer) return;
           try {
-            this._geometry = createGridGeometry(
-              this.gl,
-              params.widthSegments,
-              params.heightSegments,
-              params.independentGeometry
+            this._geometry = this.renderer.createGeometry(
+              createGridGeometry(params.widthSegments, params.heightSegments, params.independentGeometry)
             );
-            this._pendingProgram = startProgram(this.gl, this._vertexShader, this._fragmentShader);
-            if (!this._parallelCompile) this._finishProgram();
+            this._pendingProgram = this.renderer.createProgram(this, params);
+            if (!this.renderer.parallelCompile) this._finishProgram();
           } catch (error) {
             var _this$curtains2, _this$curtains2$_emit;
             (_this$curtains2 = this.curtains) === null || _this$curtains2 === void 0 ? void 0 : (_this$curtains2$_emit = _this$curtains2._emitError) === null || _this$curtains2$_emit === void 0 ? void 0 : _this$curtains2$_emit.call(_this$curtains2, error);
@@ -1403,10 +1456,9 @@ const curtainsLite = {};
         }
       },
       {
-        // Asking for completion doesn't block; any other query on a compiling program waits it out.
         key: "_isCompiling",
         value: function _isCompiling() {
-          return !!this._pendingProgram && !this.gl.getProgramParameter(this._pendingProgram.program, this._parallelCompile.COMPLETION_STATUS_KHR);
+          return !!this._pendingProgram && this.renderer.isCompiling(this._pendingProgram);
         }
       },
       {
@@ -1417,114 +1469,10 @@ const curtainsLite = {};
           var pending = this._pendingProgram;
           this._pendingProgram = null;
           try {
-            this._program = finishProgram(this.gl, pending);
+            this.renderer.linkProgram(this, pending);
           } catch (error) {
             if (this.curtains && this.curtains._emitError) this.curtains._emitError(error);
             this._canDraw = false;
-            return;
-          }
-          this._positionLocation = this.gl.getAttribLocation(this._program, "aVertexPosition");
-          this._uvLocation = this.gl.getAttribLocation(this._program, "aTextureCoord");
-          this._mvMatrixLocation = this.gl.getUniformLocation(this._program, "uMVMatrix");
-          this._pMatrixLocation = this.gl.getUniformLocation(this._program, "uPMatrix");
-          this._texMatrixLocation = this.gl.getUniformLocation(this._program, "uTextureMatrix");
-        }
-      },
-      {
-        key: "_bindAttributes",
-        value: function _bindAttributes() {
-          var gl = this.gl;
-          var geometry = this._geometry;
-          if (!geometry) return;
-          if (this._positionLocation >= 0) {
-            gl.bindBuffer(gl.ARRAY_BUFFER, geometry.positionBuffer);
-            gl.enableVertexAttribArray(this._positionLocation);
-            gl.vertexAttribPointer(this._positionLocation, 3, gl.FLOAT, false, 0, 0);
-          }
-          if (this._uvLocation >= 0) {
-            gl.bindBuffer(gl.ARRAY_BUFFER, geometry.uvBuffer);
-            gl.enableVertexAttribArray(this._uvLocation);
-            gl.vertexAttribPointer(this._uvLocation, 2, gl.FLOAT, false, 0, 0);
-          }
-          if (geometry.indexBuffer) {
-            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, geometry.indexBuffer);
-          }
-        }
-      },
-      {
-        key: "_bindUniforms",
-        value: function _bindUniforms() {
-          var _this4 = this;
-          if (!this._program) return;
-          var gl = this.gl;
-          gl.useProgram(this._program);
-          Object.keys(this.uniforms).forEach(function(key) {
-            var uniform = _this4.uniforms[key];
-            if (!uniform) return;
-            var location = _this4._uniformLocations.get(key);
-            if (location === void 0) {
-              location = gl.getUniformLocation(_this4._program, uniform.name || key);
-              _this4._uniformLocations.set(key, location);
-            }
-            setUniform(gl, location, uniform.type, uniform.value);
-          });
-        }
-      },
-      {
-        key: "_bindTextures",
-        value: function _bindTextures() {
-          var gl = this.gl;
-          var index = 0;
-          var _iterator = _createForOfIteratorHelper(this.textures), _step;
-          try {
-            for (_iterator.s(); !(_step = _iterator.n()).done; ) {
-              var _texture$_sampler;
-              var texture = _step.value;
-              if (!(texture !== null && texture !== void 0 && (_texture$_sampler = texture._sampler) !== null && _texture$_sampler !== void 0 && _texture$_sampler.texture))
-                continue;
-              gl.activeTexture(gl.TEXTURE0 + index);
-              if (texture._copiedFrom) {
-                texture.copy(texture._copiedFrom);
-              }
-              if (texture.shouldUpdate) {
-                texture.update();
-              }
-              var location = this._samplerLocations.get(texture._samplerName);
-              if (location === void 0) {
-                location = gl.getUniformLocation(this._program, texture._samplerName);
-                this._samplerLocations.set(texture._samplerName, location);
-              }
-              if (location == null) continue;
-              gl.bindTexture(gl.TEXTURE_2D, texture._sampler.texture);
-              gl.uniform1i(location, index);
-              index++;
-            }
-          } catch (err) {
-            _iterator.e(err);
-          } finally {
-            _iterator.f();
-          }
-        }
-      },
-      {
-        key: "_prepareRenderTarget",
-        value: function _prepareRenderTarget(target) {
-          var _target$_size, _target$_size2;
-          var rendererState = this.curtains.renderer.state;
-          var switchesTarget = rendererState.drawTarget !== target;
-          rendererState.drawTarget = target;
-          if (!target || !this.gl) {
-            this.curtains.renderer.bindFrameBuffer(null);
-            this.gl.viewport(0, 0, this.curtains.canvas.width, this.curtains.canvas.height);
-            return;
-          }
-          this.curtains.renderer.bindFrameBuffer(target, true);
-          var width = ((_target$_size = target._size) === null || _target$_size === void 0 ? void 0 : _target$_size.width) || this.curtains.canvas.width;
-          var height = ((_target$_size2 = target._size) === null || _target$_size2 === void 0 ? void 0 : _target$_size2.height) || this.curtains.canvas.height;
-          this.gl.viewport(0, 0, width, height);
-          if (target._clear !== false && switchesTarget) {
-            this.gl.clearColor(0, 0, 0, 0);
-            this.gl.clear(this.gl.COLOR_BUFFER_BIT | (target._depth ? this.gl.DEPTH_BUFFER_BIT : 0));
           }
         }
       },
@@ -1533,32 +1481,16 @@ const curtainsLite = {};
         value: function _render() {
           var _this5 = this;
           if (this._pendingProgram) this._finishProgram();
-          if (!this.gl || !this._program || !this._geometry) return;
+          if (!this._program || !this._geometry) return;
           this._renderCallbacks.forEach(function(callback) {
             return callback(_this5);
           });
-          this._prepareRenderTarget(this.target);
-          this.curtains.renderer.setDepthTest(this._depthTest);
-          this.gl.useProgram(this._program);
-          if (this._mvMatrixLocation) {
-            this.gl.uniformMatrix4fv(this._mvMatrixLocation, false, IDENTITY_MAT4);
-          }
-          if (this._pMatrixLocation) {
-            this.gl.uniformMatrix4fv(this._pMatrixLocation, false, IDENTITY_MAT4);
-          }
-          if (this._texMatrixLocation) {
-            this.gl.uniformMatrix4fv(this._texMatrixLocation, false, IDENTITY_MAT4);
-          }
-          this._bindAttributes();
-          this._bindUniforms();
-          this._bindTextures();
-          if (this._geometry.indexBuffer) {
-            this.gl.drawElements(this.gl.TRIANGLES, this._geometry.indexCount, this._geometry.indexType, 0);
-          } else {
-            this.gl.drawArrays(this.gl.TRIANGLES, 0, this._geometry.vertexCount);
-          }
-          this.curtains.renderer.bindFrameBuffer(null);
-          this.gl.viewport(0, 0, this.curtains.canvas.width, this.curtains.canvas.height);
+          this.textures.forEach(function(texture) {
+            if (!(texture && texture._sampler && texture._sampler.texture)) return;
+            if (texture._copiedFrom) texture.copy(texture._copiedFrom);
+            if (texture.shouldUpdate) texture.update();
+          });
+          this.renderer.drawPlane(this);
           this._afterRenderCallbacks.forEach(function(callback) {
             return callback(_this5);
           });
@@ -1739,24 +1671,12 @@ const curtainsLite = {};
         value: function remove() {
           var _this$curtains4, _this7 = this;
           this._removed = true;
-          if (!this.gl) return;
+          if (!this.renderer) return;
           this.textures.forEach(function(texture) {
             return texture.remove();
           });
-          if (this._geometry) {
-            this.gl.deleteBuffer(this._geometry.positionBuffer);
-            this.gl.deleteBuffer(this._geometry.uvBuffer);
-            this.gl.deleteBuffer(this._geometry.indexBuffer);
-          }
-          if (this._program) {
-            this.gl.deleteProgram(this._program);
-          }
-          if (this._pendingProgram) {
-            this.gl.deleteShader(this._pendingProgram.vertexShader);
-            this.gl.deleteShader(this._pendingProgram.fragmentShader);
-            this.gl.deleteProgram(this._pendingProgram.program);
-            this._pendingProgram = null;
-          }
+          this.renderer.deletePlane(this);
+          this._pendingProgram = null;
           if ((_this$curtains4 = this.curtains) !== null && _this$curtains4 !== void 0 && _this$curtains4.planes) {
             this.curtains.planes = this.curtains.planes.filter(function(plane) {
               return plane !== _this7;
@@ -1805,13 +1725,28 @@ const curtainsLite = {};
             return null;
           }
           var fromCache = this.cache.get(src);
+          var evictCache = function evictCache2() {
+            _this8.cache.delete(src);
+            var cachedBitmap = _this8.bitmaps.get(src);
+            if (cachedBitmap && cachedBitmap.bitmap && typeof cachedBitmap.bitmap.close === "function") {
+              cachedBitmap.bitmap.close();
+            }
+            _this8.bitmaps.delete(src);
+          };
           var buildTexture = function buildTexture2(image2) {
             var _ref5;
-            var texture = new Texture(_this8.curtains, {
-              sampler: options.sampler || "uTexture",
-              source: image2,
-              premultiplyAlpha: (_ref5 = options.premultiplyAlpha) !== null && _ref5 !== void 0 ? _ref5 : false
-            });
+            var texture;
+            try {
+              texture = new Texture(_this8.curtains, {
+                sampler: options.sampler || "uTexture",
+                source: image2,
+                premultiplyAlpha: (_ref5 = options.premultiplyAlpha) !== null && _ref5 !== void 0 ? _ref5 : false
+              });
+            } catch (error) {
+              evictCache();
+              if (typeof onError === "function") onError(error);
+              return;
+            }
             if (typeof onSuccess === "function") onSuccess(texture);
           };
           var curtainsOptions = this.curtains && this.curtains.options;
@@ -1853,6 +1788,9 @@ const curtainsLite = {};
             buildTexture(image);
           };
           var onErr = function onErr2(error) {
+            if (_this8.cache.get(src) === cacheEntry) {
+              _this8.cache.delete(src);
+            }
             if (typeof onError === "function") onError(error);
           };
           if (image.complete && image.naturalWidth > 0) {
@@ -2169,21 +2107,227 @@ function resolveTextReveal(layer, getProgress) {
   return activeId === null ? null : { ...getTextAnimationLook(layer, activeId), revealProgress };
 }
 const getFontMetricsSrc = (atlasSrc) => String(atlasSrc || "").replace(/atlas\.(?:png|webp)(\?|#|$)/, "metrics.png$1");
+const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
+let pngCrcTable = null;
+function pngCrc32(bytes, start, length) {
+  if (!pngCrcTable) {
+    pngCrcTable = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c2 = i;
+      for (let k = 0; k < 8; k++) c2 = c2 & 1 ? 3988292384 ^ c2 >>> 1 : c2 >>> 1;
+      pngCrcTable[i] = c2 >>> 0;
+    }
+  }
+  let c = 4294967295;
+  for (let i = 0; i < length; i++) {
+    c = pngCrcTable[(c ^ bytes[start + i]) & 255] ^ c >>> 8;
+  }
+  return (c ^ 4294967295) >>> 0;
+}
+function encodePngDataUrl(data, width, height) {
+  const rowBytes = width * 4;
+  const raw = new Uint8Array(height * (rowBytes + 1));
+  for (let y = 0; y < height; y++) {
+    raw.set(data.subarray(y * rowBytes, (y + 1) * rowBytes), y * (rowBytes + 1) + 1);
+  }
+  const blockCount = Math.max(1, Math.ceil(raw.length / 65535));
+  const zlib = new Uint8Array(2 + raw.length + blockCount * 5 + 4);
+  zlib[0] = 120;
+  zlib[1] = 1;
+  let pos = 2;
+  let s1 = 1;
+  let s2 = 0;
+  for (let offset = 0; offset < raw.length || offset === 0; ) {
+    const len = Math.min(65535, raw.length - offset);
+    const isFinal = offset + len >= raw.length ? 1 : 0;
+    const nlen = ~len & 65535;
+    zlib[pos++] = isFinal;
+    zlib[pos++] = len & 255;
+    zlib[pos++] = len >> 8 & 255;
+    zlib[pos++] = nlen & 255;
+    zlib[pos++] = nlen >> 8 & 255;
+    for (let i = 0; i < len; i++) {
+      const byte = raw[offset + i];
+      zlib[pos++] = byte;
+      s1 = (s1 + byte) % 65521;
+      s2 = (s2 + s1) % 65521;
+    }
+    offset += len;
+    if (isFinal) break;
+  }
+  const adler = (s2 << 16 | s1) >>> 0;
+  zlib[pos++] = adler >>> 24 & 255;
+  zlib[pos++] = adler >>> 16 & 255;
+  zlib[pos++] = adler >>> 8 & 255;
+  zlib[pos++] = adler & 255;
+  const png = new Uint8Array(8 + 25 + 12 + zlib.length + 12);
+  const view = new DataView(png.buffer);
+  png.set(PNG_SIGNATURE, 0);
+  let out = 8;
+  const writeChunk = (type, payload) => {
+    view.setUint32(out, payload.length);
+    view.setUint32(out + 4, type);
+    png.set(payload, out + 8);
+    view.setUint32(out + 8 + payload.length, pngCrc32(png, out + 4, 4 + payload.length));
+    out += 12 + payload.length;
+  };
+  const ihdr = new Uint8Array(13);
+  const ihdrView = new DataView(ihdr.buffer);
+  ihdrView.setUint32(0, width);
+  ihdrView.setUint32(4, height);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  writeChunk(1229472850, ihdr);
+  writeChunk(1229209940, zlib);
+  writeChunk(1229278788, new Uint8Array(0));
+  let binary = "";
+  for (let i = 0; i < png.length; i += 16384) {
+    binary += String.fromCharCode(...png.subarray(i, i + 16384));
+  }
+  return `data:image/png;base64,${btoa(binary)}`;
+}
+async function decodePngRgba(bytes) {
+  const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  if (data.length < 33 || PNG_SIGNATURE.some((b, i) => data[i] !== b)) {
+    throw new Error("invalid PNG signature");
+  }
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  let width = 0;
+  let height = 0;
+  let colorType = -1;
+  let palette = null;
+  let trns = null;
+  const idat = [];
+  for (let offset = 8; offset + 12 <= data.length; ) {
+    const length = view.getUint32(offset);
+    const type = view.getUint32(offset + 4);
+    const start = offset + 8;
+    const end = start + length;
+    if (end + 4 > data.length) throw new Error("truncated PNG chunk");
+    if (type === 1229472850) {
+      width = view.getUint32(start);
+      height = view.getUint32(start + 4);
+      const bitDepth = data[start + 8];
+      colorType = data[start + 9];
+      if (bitDepth !== 8 || data[start + 10] !== 0 || data[start + 11] !== 0 || data[start + 12] !== 0) {
+        throw new Error(`unsupported PNG format (depth=${bitDepth}, interlace=${data[start + 12]})`);
+      }
+    } else if (type === 1347179589) {
+      palette = data.subarray(start, end);
+    } else if (type === 1951551059) {
+      trns = data.subarray(start, end);
+    } else if (type === 1229209940) {
+      idat.push(data.subarray(start, end));
+    } else if (type === 1229278788) {
+      break;
+    }
+    offset = end + 4;
+  }
+  const channels = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[colorType];
+  if (!width || !height || !channels || !idat.length || colorType === 3 && !palette) {
+    throw new Error(`unsupported PNG (${width}x${height}, colorType=${colorType})`);
+  }
+  const inflated = new Uint8Array(
+    await new Response(new Blob(idat).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer()
+  );
+  const stride = width * channels;
+  if (inflated.length < height * (stride + 1)) {
+    throw new Error("truncated PNG scanlines");
+  }
+  const raw = new Uint8Array(height * stride);
+  for (let y = 0; y < height; y++) {
+    const srcRow = y * (stride + 1);
+    const filter = inflated[srcRow];
+    const dstRow = y * stride;
+    for (let x = 0; x < stride; x++) {
+      const value = inflated[srcRow + 1 + x];
+      const a = x >= channels ? raw[dstRow + x - channels] : 0;
+      const b = y > 0 ? raw[dstRow - stride + x] : 0;
+      let recon;
+      if (filter === 0) recon = value;
+      else if (filter === 1) recon = value + a;
+      else if (filter === 2) recon = value + b;
+      else if (filter === 3) recon = value + (a + b >> 1);
+      else if (filter === 4) {
+        const c = x >= channels && y > 0 ? raw[dstRow - stride + x - channels] : 0;
+        const p = a + b - c;
+        const pa = Math.abs(p - a);
+        const pb = Math.abs(p - b);
+        const pc = Math.abs(p - c);
+        recon = value + (pa <= pb && pa <= pc ? a : pb <= pc ? b : c);
+      } else {
+        throw new Error(`unsupported PNG filter ${filter}`);
+      }
+      raw[dstRow + x] = recon & 255;
+    }
+  }
+  if (colorType === 6) return { width, height, data: raw };
+  const rgba = new Uint8Array(width * height * 4);
+  for (let i = 0, p = 0; i < width * height; i++, p += 4) {
+    if (colorType === 2) {
+      rgba[p] = raw[i * 3];
+      rgba[p + 1] = raw[i * 3 + 1];
+      rgba[p + 2] = raw[i * 3 + 2];
+      rgba[p + 3] = 255;
+    } else if (colorType === 3) {
+      const idx = raw[i];
+      rgba[p] = palette[idx * 3] || 0;
+      rgba[p + 1] = palette[idx * 3 + 1] || 0;
+      rgba[p + 2] = palette[idx * 3 + 2] || 0;
+      rgba[p + 3] = trns && idx < trns.length ? trns[idx] : 255;
+    } else if (colorType === 4) {
+      const gray = raw[i * 2];
+      rgba[p] = gray;
+      rgba[p + 1] = gray;
+      rgba[p + 2] = gray;
+      rgba[p + 3] = raw[i * 2 + 1];
+    } else {
+      const gray = raw[i];
+      rgba[p] = gray;
+      rgba[p + 1] = gray;
+      rgba[p + 2] = gray;
+      rgba[p + 3] = 255;
+    }
+  }
+  return { width, height, data: rgba };
+}
+async function loadPngRgba(src) {
+  if (typeof fetch === "function" && typeof DecompressionStream === "function") {
+    const response = await fetch(src);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return decodePngRgba(new Uint8Array(await response.arrayBuffer()));
+  }
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.crossOrigin = "anonymous";
+    image.onload = () => {
+      try {
+        const width = image.naturalWidth;
+        const height = image.naturalHeight;
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(image, 0, 0);
+        resolve({ width, height, data: ctx.getImageData(0, 0, width, height).data });
+      } catch (error) {
+        reject(error);
+      }
+    };
+    image.onerror = () => reject(new Error("image load failed"));
+    image.src = src;
+  });
+}
 function encodeTextCodesDataUrl(text) {
-  const canvas = document.createElement("canvas");
-  canvas.width = TEXT_CODES_MAX;
-  canvas.height = 1;
-  const ctx = canvas.getContext("2d");
-  const image = ctx.createImageData(TEXT_CODES_MAX, 1);
+  const texels = new Uint8Array(TEXT_CODES_MAX * 4);
   const codes = [...String(text || "")].slice(0, TEXT_CODES_MAX);
   for (let i = 0; i < codes.length; i += 1) {
     const code = codes[i].charCodeAt(0);
     const offset = i * 4;
-    image.data[offset] = code >= 32 && code <= 126 ? code : 32;
-    image.data[offset + 3] = 255;
+    texels[offset] = code >= 32 && code <= 126 ? code : 32;
+    texels[offset + 3] = 255;
   }
-  ctx.putImageData(image, 0, 0);
-  return canvas.toDataURL("image/png");
+  return encodePngDataUrl(texels, TEXT_CODES_MAX, 1);
 }
 const FONT_METRICS_HEIGHT = 11;
 const FONT_METRICS_ROW_HEADER = 0;
@@ -2245,31 +2389,15 @@ function loadFontAtlasMetrics(atlasSrc) {
   let entry = metricsCache.get(atlasSrc);
   if (!entry) {
     entry = { value: null };
-    entry.promise = new Promise((resolve) => {
-      const image = new Image();
-      image.crossOrigin = "anonymous";
-      image.onload = () => {
-        try {
-          const width = image.naturalWidth;
-          if (!width || image.naturalHeight !== FONT_METRICS_HEIGHT) {
-            throw new Error(`unexpected metrics size ${width}x${image.naturalHeight}`);
-          }
-          const canvas = document.createElement("canvas");
-          canvas.width = width;
-          canvas.height = FONT_METRICS_HEIGHT;
-          const ctx = canvas.getContext("2d");
-          ctx.drawImage(image, 0, 0);
-          entry.value = decodeFontAtlasMetrics(ctx.getImageData(0, 0, width, FONT_METRICS_HEIGHT).data, width);
-        } catch (error) {
-          console.warn("Failed to decode font atlas metrics:", metricsSrc, error);
-        }
-        resolve(entry.value);
-      };
-      image.onerror = () => {
-        console.warn("Failed to load font atlas metrics:", metricsSrc);
-        resolve(null);
-      };
-      image.src = metricsSrc;
+    entry.promise = loadPngRgba(metricsSrc).then(({ width, height, data }) => {
+      if (!width || height !== FONT_METRICS_HEIGHT) {
+        throw new Error(`unexpected metrics size ${width}x${height}`);
+      }
+      entry.value = decodeFontAtlasMetrics(data, width);
+      return entry.value;
+    }).catch((error) => {
+      console.warn("Failed to load font atlas metrics:", metricsSrc, error);
+      return null;
     });
     metricsCache.set(atlasSrc, entry);
   }
@@ -2393,6 +2521,25 @@ function writeTextLayoutCanvas(layout, canvas) {
   });
   ctx.putImageData(image, 0, 0);
   return canvas;
+}
+const ANCHOR_POINTS = [
+  "topLeft",
+  "topCenter",
+  "topRight",
+  "rightCenter",
+  "bottomRight",
+  "bottomCenter",
+  "bottomLeft",
+  "leftCenter",
+  "center"
+];
+const CENTER_ANCHOR_INDEX = ANCHOR_POINTS.indexOf("center");
+function normalizeAnchorIndex(anchorPoint) {
+  if (Number.isInteger(anchorPoint) && anchorPoint >= 0 && anchorPoint < ANCHOR_POINTS.length) {
+    return anchorPoint;
+  }
+  const namedIndex = ANCHOR_POINTS.indexOf(anchorPoint);
+  return namedIndex === -1 ? CENTER_ANCHOR_INDEX : namedIndex;
 }
 function cloneValue(value) {
   if (value && typeof value.clone === "function") {
@@ -2559,7 +2706,7 @@ function withPresetRefs(preset) {
 function normalizePreset(preset) {
   const name = normalizeName(preset == null ? void 0 : preset.name);
   if (!name) return null;
-  return withPresetRefs({
+  const normalized = withPresetRefs({
     id: preset.id || makeId("preset"),
     name,
     description: preset.description || "",
@@ -2568,6 +2715,10 @@ function normalizePreset(preset) {
     updatedAt: preset.updatedAt || preset.createdAt || "",
     refs: preset.refs
   });
+  if (preset.includeInEmbed === false) {
+    normalized.includeInEmbed = false;
+  }
+  return normalized;
 }
 function clonePreset(preset) {
   return preset ? withPresetRefs({
@@ -2719,14 +2870,19 @@ function inferBoundVariableValidation(layer, target) {
   const property = (_a = getLayerProperties(layer)) == null ? void 0 : _a[target];
   if (!property) return void 0;
   const output = normalizeNumberOutput(getBoundPropertyOutput(layer, property));
+  if (output === "anchorPoint") {
+    return { output, options: [...ANCHOR_POINTS] };
+  }
   return output ? { output } : void 0;
 }
 function isVariableOutputCompatibleWithTarget(definition, layer, target) {
   var _a, _b;
   const variableOutput = normalizeNumberOutput((_a = definition == null ? void 0 : definition.validation) == null ? void 0 : _a.output);
-  if (!variableOutput) return true;
   const targetOutput = normalizeNumberOutput((_b = inferBoundVariableValidation(layer, target)) == null ? void 0 : _b.output);
-  if (!targetOutput) return true;
+  if (variableOutput === "anchorPoint" || targetOutput === "anchorPoint") {
+    return variableOutput === targetOutput;
+  }
+  if (!variableOutput || !targetOutput) return true;
   if (variableOutput === targetOutput) return true;
   return variableOutput === "integer" && targetOutput === "number";
 }
@@ -2896,7 +3052,8 @@ function normalizeVariables(value = {}) {
     };
   }).filter(Boolean) : [];
   const definitionIds = new Set(definitions.map((definition) => definition.id));
-  const presets = Array.isArray(value.presets) ? filterPresetsByDefinitionIds(value.presets.map(normalizePreset).filter(Boolean), definitionIds, {
+  const rawPresets = Array.isArray(value.variants) ? value.variants : value.presets;
+  const presets = Array.isArray(rawPresets) ? filterPresetsByDefinitionIds(rawPresets.map(normalizePreset).filter(Boolean), definitionIds, {
     keepEmpty: true
   }) : [];
   return { definitions, bindings, presets };
@@ -2933,8 +3090,11 @@ class VariablesManager {
   getBindings() {
     return this.state.bindings.map((binding) => ({ ...binding }));
   }
-  getPresets() {
+  getVariants() {
     return this.state.presets.map(clonePreset);
+  }
+  getPresets() {
+    return this.getVariants();
   }
   has(name) {
     return !!this.getDefinition(name);
@@ -2942,8 +3102,11 @@ class VariablesManager {
   getDefinition(nameOrId) {
     return this.state.definitions.find((def) => def.id === nameOrId || def.name === nameOrId) || null;
   }
-  getPreset(idOrName) {
+  getVariant(idOrName) {
     return clonePreset(this.state.presets.find((preset) => preset.id === idOrName || preset.name === idOrName) || null);
+  }
+  getPreset(idOrName) {
+    return this.getVariant(idOrName);
   }
   getInferredValidation(definition) {
     if (!definition) return {};
@@ -3021,7 +3184,8 @@ class VariablesManager {
       updatedAt: options.updatedAt || timestamp,
       refs: {
         ...options.values ? options.refs : Object.fromEntries(this.state.definitions.filter((item) => item.ref).map((item) => [item.id, item.ref]))
-      }
+      },
+      ...options.includeInEmbed === false ? { includeInEmbed: false } : {}
     };
     this.state.presets.push(preset);
     if (options.notify !== false) this.notify();
@@ -3049,6 +3213,13 @@ class VariablesManager {
     if (Object.prototype.hasOwnProperty.call(options, "refs")) {
       preset.refs = { ...options.refs };
     }
+    if (options.includeInEmbed !== void 0) {
+      if (options.includeInEmbed === false) {
+        preset.includeInEmbed = false;
+      } else {
+        delete preset.includeInEmbed;
+      }
+    }
     preset.updatedAt = options.updatedAt || nowIso();
     if (options.notify !== false) this.notify();
     return clonePreset(preset);
@@ -3060,11 +3231,11 @@ class VariablesManager {
     if (options.notify !== false) this.notify();
     return true;
   }
-  applyPreset(idOrName, options = {}) {
+  applyVariant(idOrName, options = {}) {
     var _a;
     const preset = this.state.presets.find((item) => item.id === idOrName || item.name === idOrName);
     if (!preset) {
-      (_a = this.warn) == null ? void 0 : _a.call(this, `Unknown Unicorn Studio preset "${idOrName}".`);
+      (_a = this.warn) == null ? void 0 : _a.call(this, `Unknown Unicorn Studio variant "${idOrName}".`);
       return [];
     }
     const changed = [];
@@ -3072,7 +3243,7 @@ class VariablesManager {
       var _a2, _b;
       const definition = this.getDefinition(variableId);
       if (!definition) {
-        (_a2 = this.warn) == null ? void 0 : _a2.call(this, `Preset "${preset.name}" references missing variable "${variableId}".`);
+        (_a2 = this.warn) == null ? void 0 : _a2.call(this, `Variant "${preset.name}" references missing variable "${variableId}".`);
         return;
       }
       if (options.persistDefault) setDefinitionRef(definition, (_b = preset.refs) == null ? void 0 : _b[variableId]);
@@ -3082,6 +3253,9 @@ class VariablesManager {
     });
     if (options.persistDefault && changed.length) this.notify();
     return changed;
+  }
+  applyPreset(idOrName, options = {}) {
+    return this.applyVariant(idOrName, options);
   }
   bind(variableNameOrId, layerId, target, kind = "prop", options = {}) {
     var _a, _b, _c;
@@ -3936,7 +4110,7 @@ const DEFAULT_STATE_MOUSE = {
 };
 const ANIMATABLE_LIGHT_COLOR_PROPS = ["lightColor", "ambientLightColor", "fillLightColor"];
 const TEXT_LAYOUT_PROPS = ["left", "top", "width", "height", "fontSize", "lineHeight", "letterSpacing", "rotation"];
-let version = "2.6.1";
+let version = "2.6.2";
 function getNativeScrollTop() {
   return window.scrollY || window.pageYOffset || 0;
 }
@@ -4137,14 +4311,14 @@ function isAnimated(item) {
   const hasVideoTextures = Array.isArray((_e = item.data) == null ? void 0 : _e.textures) && item.data.textures.some((texture) => (texture == null ? void 0 : texture.type) === "video" && (texture == null ? void 0 : texture.src));
   return isAnimatedEffect || isVideo || hasVideoTextures;
 }
+const TRACKING_PROPS = ["trackMouse", "axisTilt", "trackMouseMove", "rotationTracking", "lightTracking"];
 function isDynamic(item) {
   var _a, _b;
   if (item.local.isDynamicCache !== void 0) {
     return item.local.isDynamicCache;
   }
   const hasStateEvents = item.states && (item.states.appear.some((effect) => !effect.complete) || [...item.states.scroll, ...item.states.hover, ...item.states.mousemove].length > 0);
-  const trackingProps = ["trackMouse", "axisTilt", "trackMouseMove", "rotationTracking", "lightTracking"];
-  const isTrackingMouse = item.isFlattened ? !!((_a = item.data) == null ? void 0 : _a.hasMouseTracking) : trackingProps.some((prop) => item.hasOwnProperty(prop) && item[prop] !== 0);
+  const isTrackingMouse = item.isFlattened ? !!((_a = item.data) == null ? void 0 : _a.hasMouseTracking) : TRACKING_PROPS.some((prop) => Object.prototype.hasOwnProperty.call(item, prop) && Boolean(item[prop]));
   const readsClick = (_b = item.compiledFragmentShaders) == null ? void 0 : _b.some((shader) => /\bu(Click|DragOffset)\b/.test(shader));
   const result = hasStateEvents || isTrackingMouse || readsClick || isAnimated(item);
   item.local.isDynamicCache = result;
@@ -4286,16 +4460,19 @@ function normalizeTextHref(href) {
   return "";
 }
 function addTextFallbacksToScene(layers, element) {
+  const applyHtmlFallback = (textItem) => {
+    textItem.htmlOnly = true;
+    textItem.isGpuElement = false;
+    if (!textItem.local.canvas) textItem.createLocalCanvas();
+    textItem.render();
+    addTextToScene(textItem, element);
+  };
   layers.forEach((item) => {
     var _a;
     if (item.layerType === "text") {
-      item.htmlOnly = true;
-      addTextToScene(item, element);
+      applyHtmlFallback(item);
     }
-    Object.values(((_a = item.local) == null ? void 0 : _a.textInstances) || {}).forEach((textItem) => {
-      textItem.htmlOnly = true;
-      addTextToScene(textItem, element);
-    });
+    Object.values(((_a = item.local) == null ? void 0 : _a.textInstances) || {}).forEach(applyHtmlFallback);
   });
 }
 function createFallbackScene({ id, element, layers }) {
@@ -4365,14 +4542,18 @@ function renderScenes() {
       if (scene.destroyed) {
         return;
       }
-      if (scene.isInView && scene.initialized) {
+      if (scene.isInView && scene.initialized && scene.getDynamicLayers().length > 0) {
         scene.rendering = true;
         const elapsed = now - (scene.lastTime || 0);
         if ((!scene.lastTime || elapsed >= scene.frameDuration - FRAME_JITTER_TOLERANCE) && !scene.paused) {
           scene.renderFrame(true);
           scene.lastTime = scene.lastTime && elapsed >= scene.frameDuration ? now - elapsed % scene.frameDuration : now;
         }
-        needsRaf = true;
+        if (scene.getDynamicLayers().length > 0) {
+          needsRaf = true;
+        } else {
+          scene.rendering = false;
+        }
       } else {
         scene.rendering = false;
       }
@@ -4438,6 +4619,8 @@ function updateUniformValues(value, uniform, prop) {
     if (value.type === "Vec3") {
       uniform.value.z = z;
     }
+  } else if (prop === "anchorPoint" || (prop == null ? void 0 : prop.endsWith("_anchorPoint"))) {
+    uniform.value = normalizeAnchorIndex(value);
   } else {
     uniform.value = value;
   }
@@ -4544,8 +4727,9 @@ function shouldMountControlsFromUrl() {
   const value = new URLSearchParams(window.location.search).get("controls");
   return value === "1" || value === "true";
 }
-function getInitialPresetFromUrl() {
-  return new URLSearchParams(window.location.search).get("preset") || "";
+function getInitialVariantFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  return params.get("variant") || params.get("preset") || "";
 }
 function isControlsEnabled(value) {
   return value === true || value === 1 || value === "1" || value === "true";
@@ -4983,9 +5167,23 @@ class Layer {
     });
   }
   applyRuntimeProp(prop, value) {
+    var _a, _b, _c, _d;
     if (prop === "visible") return this.setVisible(value);
     if (prop === "animating") return this.setAnimating(value);
+    const affectsDynamic = TRACKING_PROPS.includes(prop);
+    const wasDynamic = affectsDynamic ? isDynamic(this) : false;
+    if (affectsDynamic && !wasDynamic && value !== this[prop]) {
+      (_b = (_a = this.state()) == null ? void 0 : _a.requestLayerRender) == null ? void 0 : _b.call(_a, this);
+    }
     assignRuntimeValue(this, prop, cloneRuntimeValue(value));
+    if (affectsDynamic) {
+      this.invalidatePerformanceCaches();
+      const nextDynamic = isDynamic(this);
+      if (nextDynamic !== wasDynamic) {
+        (_d = (_c = this.state()) == null ? void 0 : _c.updateInPlacePlanes) == null ? void 0 : _d.call(_c);
+        renderScenes();
+      }
+    }
     this.syncRuntimeProp(prop);
     return this;
   }
@@ -5123,7 +5321,7 @@ class Layer {
     return this;
   }
   setBreakpointValues(vWidth = null) {
-    var _a, _b;
+    var _a, _b, _c, _d;
     const scene = (_a = this.state) == null ? void 0 : _a.call(this);
     const sceneWidth = ((_b = scene == null ? void 0 : scene.getBreakpointWidth) == null ? void 0 : _b.call(scene)) || (scene == null ? void 0 : scene.breakpointWidth);
     const ww = vWidth || sceneWidth || viewportWidth;
@@ -5150,11 +5348,17 @@ class Layer {
         }
       }
     };
+    const wasDynamic = isDynamic(this);
     const baseProps = resolveBreakpointProps(this, { breakpointName: "Desktop" });
     applyBreakpointProps(baseProps);
     const props = resolveBreakpointProps(this, { width: ww });
     applyBreakpointProps(props);
     this.local.bpProps = props;
+    this.invalidatePerformanceCaches();
+    if (isDynamic(this) !== wasDynamic) {
+      (_d = (_c = this.state()) == null ? void 0 : _c.updateInPlacePlanes) == null ? void 0 : _d.call(_c);
+      renderScenes();
+    }
     Object.keys(this.local.runtimeOverrides || {}).forEach((prop) => {
       this.local.runtimeOverrideBaseValues = this.local.runtimeOverrideBaseValues || {};
       this.local.runtimeOverrideBaseValues[prop] = cloneRuntimeValue(this[prop]);
@@ -5200,13 +5404,8 @@ class Layer {
         height: (state.canvasHeight || 0) * 0.5
       }
     });
-    if (appearing && !this.states.appear.some((effect) => !effect.complete)) {
-      this.invalidatePerformanceCaches();
-      (_f = state.updateInPlacePlanes) == null ? void 0 : _f.call(state);
-      (_g = state.requestLayerRender) == null ? void 0 : _g.call(state, this);
-    }
+    const appearFinished = appearing && !this.states.appear.some((effect) => !effect.complete);
     const updatedProps = Object.keys(updates);
-    if (!updatedProps.length) return;
     for (const prop of updatedProps) {
       const value = updates[prop];
       if (value === void 0) continue;
@@ -5220,7 +5419,12 @@ class Layer {
     if (this.isText && TEXT_LAYOUT_PROPS.some((prop) => prop in updates) && this.local.stateEffectProps && Object.keys(this.local.stateEffectProps).length) {
       this.render();
     }
-    return true;
+    if (appearFinished) {
+      this.invalidatePerformanceCaches();
+      (_f = state.updateInPlacePlanes) == null ? void 0 : _f.call(state);
+      (_g = state.requestLayerRender) == null ? void 0 : _g.call(state, this);
+    }
+    return updatedProps.length > 0;
   }
   updateStateEffectProperty(prop, value) {
     setPropertySource(this, prop, "event", value, {
@@ -5249,10 +5453,10 @@ function getAnchorOffsets(anchorPoint) {
     leftCenter: { x: 0, y: 0.5 },
     center: { x: 0.5, y: 0.5 }
   };
-  if (offsets[anchorPoint]) {
+  if (Object.prototype.hasOwnProperty.call(offsets, anchorPoint)) {
     return offsets[anchorPoint];
   } else {
-    return Object.values(offsets)[anchorPoint];
+    return Object.values(offsets)[normalizeAnchorIndex(anchorPoint)];
   }
 }
 function hitTestRect(posX, posY, width, height, anchorPoint, mousePos) {
@@ -5811,11 +6015,12 @@ class Model extends Layer {
   async loadRenderer() {
     var _a;
     const scene = this.state();
-    if (!scene.curtain || !scene.curtain.renderer || !scene.curtain.renderer.gl) {
+    if (!scene.curtain || !scene.curtain.renderer || !(scene.curtain.renderer.gl || scene.curtain.renderer.device)) {
       console.error("No valid rendering context available for model");
       return;
     }
     let moduleUrl = this.moduleUrl || `https://cdn.jsdelivr.net/gh/hiunicornstudio/unicornstudio.js@v${version}/extensions/model-renderer.js`;
+    this.local.rendererFailed = false;
     try {
       const module = await (((_a = scene.modelRenderer) == null ? void 0 : _a.call(scene)) || import(
         /* @vite-ignore */
@@ -5827,19 +6032,28 @@ class Model extends Layer {
       this.local.draw = module.draw;
       this.local.dispose = module.dispose;
       this.local.rendererLoaded = true;
-      requestAnimationFrame(() => {
-        var _a2, _b, _c;
-        const gl = (_b = (_a2 = scene.curtain) == null ? void 0 : _a2.renderer) == null ? void 0 : _b.gl;
-        if (!gl) return;
+      requestAnimationFrame(async () => {
+        var _a2;
+        const renderer = (_a2 = scene.curtain) == null ? void 0 : _a2.renderer;
+        const gl = renderer == null ? void 0 : renderer.gl;
+        if (!gl && !(renderer == null ? void 0 : renderer.device)) return;
         if (this.local.renderTarget && !this.local.renderTarget._frameBuffer) {
           this.local.renderTarget._initRenderTarget();
         }
-        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-        this.local.initialize(gl, this);
+        if (gl) {
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+          gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+        }
+        try {
+          await this.local.initialize(gl || renderer, this);
+        } catch (error) {
+          console.error("Failed to initialize model renderer:", error);
+          this.local.rendererFailed = true;
+          return;
+        }
+        if (!this.local.loadModel) return;
         this.local.initialized = true;
         this.local.loadModel(this);
-        const renderer = (_c = scene.curtain) == null ? void 0 : _c.renderer;
         if (renderer) {
           renderer.state.flipY = null;
           renderer.state.premultiplyAlpha = null;
@@ -5847,13 +6061,14 @@ class Model extends Layer {
       });
     } catch (error) {
       console.error("Failed to load model renderer:", error);
+      this.local.rendererFailed = true;
     }
   }
-  // The renderer imports, initializes on the next frame, then fetches the model. A load that failed has
-  // settled, as a failed font has, so it no longer counts.
+  // The renderer imports, initializes on the next frame, then fetches the model. A load that failed, at
+  // the import or the initialize, has settled, as a failed font has, so it no longer counts.
   isLoading() {
-    const { rendererLoading, rendererLoaded, initialized, modelLoading, modelLoaded } = this.local;
-    return !modelLoaded && !!(rendererLoading || modelLoading || rendererLoaded && !initialized);
+    const { rendererLoading, rendererLoaded, rendererFailed, initialized, modelLoading, modelLoaded } = this.local;
+    return !modelLoaded && !!(rendererLoading || modelLoading || rendererLoaded && !initialized && !rendererFailed);
   }
   handleModelLoaded(model = null) {
     var _a, _b, _c, _d, _e, _f;
@@ -5896,11 +6111,11 @@ class Model extends Layer {
       return;
     }
     const scene = this.state();
-    if (!scene || scene.destroyed || !scene.curtain || !scene.curtain.renderer || !scene.curtain.renderer.gl) {
+    if (!scene || scene.destroyed || !scene.curtain || !scene.curtain.renderer) {
       return;
     }
     const gl = scene.curtain.renderer.gl;
-    if (gl.drawingBufferWidth === 0 || gl.drawingBufferHeight === 0) {
+    if (gl ? gl.drawingBufferWidth === 0 || gl.drawingBufferHeight === 0 : !scene.curtain.renderer.device) {
       return;
     }
     if (this.animating) {
@@ -5955,7 +6170,10 @@ class Model extends Layer {
     }
     const time = this.local.time !== void 0 ? this.local.time : performance.now();
     if (this.local.renderTarget) {
-      if (this.local.renderTarget._frameBuffer) {
+      if (!gl) {
+        const renderer = scene.curtain.renderer;
+        renderer.drawExternal(this.local.renderTarget, () => this.local.draw(renderer, time, this));
+      } else if (this.local.renderTarget._frameBuffer) {
         const framebuffer = this.local.renderTarget._frameBuffer;
         const width = this.local.renderTarget._size.width;
         const height = this.local.renderTarget._size.height;
@@ -6016,6 +6234,7 @@ class Model extends Layer {
     this.local.draw = null;
     this.local.dispose = null;
     this.local.rendererLoaded = false;
+    this.local.rendererFailed = false;
     this.local.initialized = false;
     this.local.modelLoaded = false;
     this.local.modelLoading = false;
@@ -6112,8 +6331,8 @@ class TextBox extends Element {
     this.textRenderMode = args.textRenderMode || "canvas";
     this.fontAtlas = args.fontAtlas || "";
     const shaderIsMsdf = String(((_a = this.compiledFragmentShaders) == null ? void 0 : _a[0]) || "").includes(TEXT_LAYOUT_SAMPLER);
-    this.isGpuElement = shaderIsMsdf && !!this.fontAtlas && canLayoutText(this.textContent);
-    this.local.gpuTextFallback = shaderIsMsdf && !this.isGpuElement;
+    this.isGpuElement = !this.htmlOnly && shaderIsMsdf && !!this.fontAtlas && canLayoutText(this.textContent);
+    this.local.gpuTextFallback = !this.htmlOnly && shaderIsMsdf && !this.isGpuElement;
     if (Object.keys(args).length && !this.isGpuElement) {
       this.createLocalCanvas();
     }
@@ -6183,7 +6402,8 @@ class TextBox extends Element {
       if (weight === "normal" || weight === "400" || weight === 400) return "normal";
       return weight.toString();
     };
-    const fontWeight = isNaN(parseInt(this.fontWeight)) ? "normal" : normalizeWeight(this.fontWeight);
+    const parsedWeight = parseInt(this.fontStyle, 10) || parseInt(this.fontWeight, 10);
+    const fontWeight = isNaN(parsedWeight) ? "normal" : normalizeWeight(parsedWeight);
     const isLoaded = Array.from(document.fonts).some(
       (font2) => font2.family === this.fontFamily && font2.style === fontStyle && normalizeWeight(font2.weight) === fontWeight && font2.status === "loaded"
     );
@@ -6250,7 +6470,7 @@ class TextBox extends Element {
       layout,
       this.local.textLayoutCanvas || document.createElement("canvas")
     );
-    (_b = (_a = this.local.textLayoutTexture) == null ? void 0 : _a.needUpdate) == null ? void 0 : _b.call(_a);
+    (_b = (_a = this.local.textLayoutTexture) == null ? void 0 : _a.update) == null ? void 0 : _b.call(_a);
     const anchorOffsets = getAnchorOffsets(this.anchorPoint);
     this.local.textBoxPos = { x: left - anchorOffsets.x * width, y: top - anchorOffsets.y * this.height };
     addTextToScene(this, (_c = this.state()) == null ? void 0 : _c.element);
@@ -6275,7 +6495,7 @@ class TextBox extends Element {
     let index = 0;
     let { fontSize, lineHeight, letterSpacing, minHeight } = this.getAbsoluteFontValues(scene);
     let style = this.fontStyle.includes("italic") ? "italic" : "normal";
-    let weight = /^\d+$/.test(this.fontStyle) ? this.fontStyle : "400";
+    let weight = String(parseInt(this.fontStyle, 10) || parseInt(this.fontWeight, 10) || 400);
     ctx.clearRect(0, 0, scene.canvasWidth, scene.canvasHeight);
     ctx.font = `${style} ${weight} ${fontSize}px/${lineHeight}px ${this.fontFamily}, -apple-system, BlinkMacSystemFont, Helvetica, Arial`;
     if (!this.isSafari) {
@@ -6376,6 +6596,7 @@ class TextBox extends Element {
       }
     }
     this.height = Math.max(lineHeight * (lines.length - 1) + lineHeight, minHeight);
+    if (this.htmlOnly) return;
     y = top - anchorOffsets.y * this.height;
     ctx.save();
     const centerX = x + width / 2;
@@ -6738,6 +6959,7 @@ class Scene {
     this.canvasWidth = args.width || args.element.offsetWidth || viewportWidth;
     this.canvasHeight = args.height || args.element.offsetHeight || viewportHeight;
     this.curtain = void 0;
+    this.webgpu = args.webgpu || null;
     this.curtainRafId = void 0;
     this.dpi = +args.dpi || Math.min(1.5, window.devicePixelRatio);
     this.element = args.element;
@@ -6779,7 +7001,8 @@ class Scene {
     this.versionId = "";
     this.variableCallbacks = [];
     this.initialVariables = args.initialVariables || {};
-    this.initialPreset = args.initialPreset || "";
+    this.initialVariant = args.initialVariant || args.initialPreset || "";
+    this.initialPreset = this.initialVariant;
     this.modelRenderer = args.modelRenderer;
     this.editMetadata = args.editMetadata || {};
     this.breakpointWidth = Number.isFinite(Number(args.breakpointWidth)) ? Number(args.breakpointWidth) : null;
@@ -6796,20 +7019,20 @@ class Scene {
   }
   ensureCurtains() {
     if (!this.curtain) {
-      if (!claimContext(this)) {
+      if (!this.webgpu && !claimContext(this)) {
         queueScenePrewarm(this);
         return false;
       }
       this.createCurtains();
       this.setCanvasScale();
     }
-    if (isCurtainsValid(this.curtain) && this.curtain.gl) {
+    if (isCurtainsValid(this.curtain) && (this.curtain.gl || this.webgpu)) {
       this.applyCanvasA11yAttrs();
       if (!this.textureLoader) {
         this.textureLoader = new TextureLoader(this.curtain);
       }
     }
-    return isCurtainsValid(this.curtain) && !!this.curtain.gl;
+    return isCurtainsValid(this.curtain) && !!(this.curtain.gl || this.webgpu);
   }
   applyCanvasA11yAttrs() {
     var _a;
@@ -6862,14 +7085,14 @@ class Scene {
     const targetMatches = this.layers.filter((layer) => Object.prototype.hasOwnProperty.call(layer, binding.target));
     return targetMatches.length === 1 ? targetMatches[0] : null;
   }
-  setupVariables(variables = {}, initialVariables = {}, initialPreset = "") {
+  setupVariables(variables = {}, initialVariables = {}, initialVariant = "") {
     this.variables = new VariablesManager({
       variables,
       getLayer: (layerId, binding) => this.getLayer(layerId, binding)
     });
     this.variables.applyAll();
-    if (initialPreset) {
-      this.variables.applyPreset(initialPreset);
+    if (initialVariant) {
+      this.variables.applyVariant(initialVariant);
     }
     this.variables.applyInitialValues(initialVariables);
   }
@@ -6892,9 +7115,9 @@ class Scene {
     Object.entries(values || {}).forEach(([name, value]) => this.setVariable(name, value));
     return this;
   }
-  setPreset(idOrName) {
+  setVariant(idOrName) {
     var _a;
-    const changed = ((_a = this.variables) == null ? void 0 : _a.applyPreset(idOrName)) || [];
+    const changed = ((_a = this.variables) == null ? void 0 : _a.applyVariant(idOrName)) || [];
     if (changed.length) {
       const values = this.getVariables();
       changed.forEach((name) => {
@@ -6903,13 +7126,22 @@ class Scene {
     }
     return this;
   }
-  getPreset(idOrName) {
+  setPreset(idOrName) {
+    return this.setVariant(idOrName);
+  }
+  getVariant(idOrName) {
     var _a;
-    return ((_a = this.variables) == null ? void 0 : _a.getPreset(idOrName)) || null;
+    return ((_a = this.variables) == null ? void 0 : _a.getVariant(idOrName)) || null;
+  }
+  getPreset(idOrName) {
+    return this.getVariant(idOrName);
+  }
+  getVariants() {
+    var _a;
+    return ((_a = this.variables) == null ? void 0 : _a.getVariants()) || [];
   }
   getPresets() {
-    var _a;
-    return ((_a = this.variables) == null ? void 0 : _a.getPresets()) || [];
+    return this.getVariants();
   }
   getVariable(name) {
     var _a;
@@ -7400,6 +7632,8 @@ class Scene {
         console.warn("Unicorn.studio could not load font metrics for", item.fontAtlas);
         item.local.gpuTextFallback = true;
         item.isGpuElement = false;
+        if (!item.local.canvas) item.createLocalCanvas();
+        item.render();
         addTextToScene(item, (_a = item.state()) == null ? void 0 : _a.element);
         (_c = (_b = item.state()) == null ? void 0 : _b.renderFrame) == null ? void 0 : _c.call(_b);
         return;
@@ -7445,7 +7679,7 @@ class Scene {
     this.canvasHeight = this.element.offsetHeight;
   }
   destroy() {
-    var _a, _b;
+    var _a;
     this.destroyed = true;
     this.rendering = false;
     this.isInView = false;
@@ -7458,14 +7692,14 @@ class Scene {
     }
     this.layers.filter((n) => n.dispose).forEach((layer) => layer.dispose());
     this.layers = [];
-    if ((_a = this.curtain) == null ? void 0 : _a.gl) {
+    if (this.curtain) {
       this.curtain.dispose();
       this.curtain = null;
     }
     if (this.element) {
       this.element.removeAttribute("data-us-initialized");
       this.element.removeAttribute("data-scene-id");
-      (_b = this.element.querySelector("canvas")) == null ? void 0 : _b.remove();
+      (_a = this.element.querySelector("canvas")) == null ? void 0 : _a.remove();
       this.element.querySelectorAll(`[data-us-text]`).forEach((node) => {
         node.remove();
       });
@@ -7519,7 +7753,7 @@ class Scene {
     this.textureLoader = null;
     const gl = this.curtain.gl;
     this.curtain.dispose();
-    const loseContext = gl.getExtension("WEBGL_lose_context");
+    const loseContext = gl == null ? void 0 : gl.getExtension("WEBGL_lose_context");
     if (loseContext) {
       canvas.addEventListener(
         "webglcontextlost",
@@ -7546,7 +7780,7 @@ class Scene {
       ...Object.values(layer.local.modelInstances || {})
     ]);
     return Object.values(this.local.preloadedImages || {}).some((image) => image.loading) || layers.some(
-      (layer) => layer.layerType === "text" && layer.visible !== false && !layer.local.loaded || layer.local.rendererLoading || layer.local.modelLoading && !layer.local.modelLoaded || Object.values(layer.local.videoTextureLoading || {}).includes(true)
+      (layer) => layer.layerType === "text" && layer.visible !== false && !layer.local.loaded || layer.isModel && layer.isLoading() || Object.values(layer.local.videoTextureLoading || {}).includes(true)
     );
   }
   resume(callback) {
@@ -7667,7 +7901,7 @@ class Scene {
     }
     return breakpointChanged;
   }
-  resize() {
+  resize(shouldRender = true) {
     this.lastBbox = this.bbox;
     this.bbox = this.element.getBoundingClientRect();
     this.setCanvasScale();
@@ -7703,10 +7937,13 @@ class Scene {
     } else if (breakpointChanged) {
       this.applyLayerVisibility();
       this.createTextures();
-      this.renderFrame();
     }
-    if (sizeChanged && this.initialized && this.local.assetsReady) {
-      this.waitForAssetsAndDisablePlanes();
+    if (shouldRender && this.curtain && this.local.assetsReady) {
+      if (sizeChanged || breakpointChanged) {
+        this.waitForAssetsAndDisablePlanes();
+      } else if (!this.rendering) {
+        this.renderFrame();
+      }
     }
   }
   refresh() {
@@ -7732,7 +7969,7 @@ class Scene {
       });
       this.scrollY = scrollTop;
       this.applyLayerVisibility();
-      this.resize();
+      this.resize(false);
       this.handlePlaneCreation();
     });
   }
@@ -7748,11 +7985,12 @@ class Scene {
     });
   }
   createCurtains() {
-    const spare = [...spareContexts].find((gl) => !gl.isContextLost());
+    const spare = this.webgpu ? null : [...spareContexts].find((gl) => !gl.isContextLost());
     spareContexts.delete(spare);
     this.curtain = new Curtains({
       container: this.element,
       canvas: spare == null ? void 0 : spare.canvas,
+      renderer: this.webgpu || void 0,
       premultipliedAlpha: true,
       antialias: false,
       autoRender: false,
@@ -7764,7 +8002,7 @@ class Scene {
       parallelShaderCompile: true,
       imageBitmaps: true
     });
-    if (!this.curtain.gl) {
+    if (!this.curtain.gl && !this.webgpu) {
       console.log("Unicorn.studio was unable to create WebGL context");
       return;
     }
@@ -7778,6 +8016,7 @@ class Scene {
         return ((_a = n.curtain) == null ? void 0 : _a.gl) && !n.curtain.gl.isContextLost();
       }).length;
       if (live) contextBudget = Math.min(contextBudget, live + spareContexts.size);
+      this.webgpu = null;
       if (this.suspend()) queueScenePrewarm(this);
     });
     this.scrollY = scrollTop;
@@ -8009,7 +8248,7 @@ class Scene {
     return (_a = this.curtain) == null ? void 0 : _a.planes.filter((n) => n.type !== "PingPongPlane");
   }
   getPlaneParams(item, index) {
-    var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j;
+    var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l;
     const passData = index > 0 ? (_b = (_a = item.data) == null ? void 0 : _a.passes) == null ? void 0 : _b[index - 1] : null;
     const widthSegments = (passData == null ? void 0 : passData.widthSegments) || ((_c = item.data) == null ? void 0 : _c.widthSegments) || 1;
     const heightSegments = (passData == null ? void 0 : passData.heightSegments) || ((_d = item.data) == null ? void 0 : _d.heightSegments) || 1;
@@ -8090,6 +8329,8 @@ class Scene {
       // are the ones given a depth buffer, so they are also the ones that should depth test.
       depthTest: (_i = item.data) == null ? void 0 : _i.depth,
       cullFace: (_j = item.data) == null ? void 0 : _j.cullFace,
+      // The WGSL a WebGPU renderer runs this pass with in place of a draw, keyed as convertLayers reads it.
+      compute: (_l = (_k = item.data) == null ? void 0 : _k.compute) == null ? void 0 : _l[index || 0],
       texturesOptions: {
         floatingPoint: "half-float",
         premultiplyAlpha: true
@@ -8147,19 +8388,10 @@ class Scene {
   }
   clearPingPongTargets(plane) {
     var _a;
-    const gl = (_a = this.curtain) == null ? void 0 : _a.gl;
+    const renderer = (_a = this.curtain) == null ? void 0 : _a.renderer;
     const targets = (plane == null ? void 0 : plane._targets) || [plane == null ? void 0 : plane.readPass, plane == null ? void 0 : plane.writePass];
-    const validTargets = targets.filter(Boolean);
-    if (!gl || !validTargets.length) return;
-    const previousClearColor = gl.getParameter(gl.COLOR_CLEAR_VALUE);
-    if (!previousClearColor) return;
-    gl.clearColor(0, 0, 0, 0);
-    validTargets.forEach((target) => {
-      this.curtain.renderer.bindFrameBuffer(target, true);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-    });
-    this.curtain.renderer.bindFrameBuffer(null);
-    gl.clearColor(previousClearColor[0], previousClearColor[1], previousClearColor[2], previousClearColor[3]);
+    if (!renderer) return;
+    targets.filter(Boolean).forEach((target) => renderer.clearRenderTarget(target));
   }
   createPingPongPlane(item, passValues) {
     var _a, _b, _c;
@@ -8322,9 +8554,8 @@ void main() {
       if (!plane.userData.drawsInPlace) return;
       const factor = getInPlaceBlendFactor(item);
       if (factor) {
-        const gl = this.curtain.gl;
         this.curtain.renderer.setBlending(true);
-        gl.blendFuncSeparate(gl.ONE, gl[factor], gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        this.curtain.renderer.setBlendFunc(factor);
       } else {
         plane.userData.drawsInPlace = false;
         this.curtain.renderer.nextRender.add(() => this.createTextures());
@@ -8943,7 +9174,7 @@ void main() {
       }).onRender(() => {
         if (!plane.visible) return;
         this.setModelPlaneUniforms(plane, item);
-        if (this.curtain.gl) {
+        if (this.curtain.gl || this.webgpu) {
           item.renderModel();
         }
       });
@@ -9055,44 +9286,36 @@ void main() {
     }
   }
   resizeRenderTarget(renderTarget, width, height) {
-    var _a, _b, _c;
-    const currentWidth = ((_a = renderTarget._size) == null ? void 0 : _a.width) || 0;
-    const currentHeight = ((_b = renderTarget._size) == null ? void 0 : _b.height) || 0;
-    if (Math.abs(currentWidth - width) <= 1 && Math.abs(currentHeight - height) <= 1) {
-      return;
-    }
-    const texture = (_c = renderTarget.textures) == null ? void 0 : _c[0];
+    var _a, _b, _c, _d;
+    const texture = (_a = renderTarget.textures) == null ? void 0 : _a[0];
     if (renderTarget._frameBuffer && (texture == null ? void 0 : texture._copiedFrom)) {
       return;
     }
-    renderTarget._size = { width, height };
-    renderTarget._maxSize = { width, height };
-    renderTarget._minSize = { width, height };
+    const targetWidth = Math.max(1, Math.round(width));
+    const targetHeight = Math.max(1, Math.round(height));
+    const canvas = (_b = this.curtain) == null ? void 0 : _b.canvas;
+    renderTarget._baseMaxSize = { width: targetWidth, height: targetHeight };
+    if (renderTarget._scaleWithCanvas !== false && (canvas == null ? void 0 : canvas.width) > 0 && (canvas == null ? void 0 : canvas.height) > 0) {
+      renderTarget._widthScale = width / canvas.width;
+      renderTarget._heightScale = height / canvas.height;
+    } else {
+      renderTarget._widthScale = null;
+      renderTarget._heightScale = null;
+    }
+    const currentWidth = ((_c = renderTarget._size) == null ? void 0 : _c.width) || 0;
+    const currentHeight = ((_d = renderTarget._size) == null ? void 0 : _d.height) || 0;
+    if (Math.abs(currentWidth - targetWidth) <= 1 && Math.abs(currentHeight - targetHeight) <= 1) {
+      return;
+    }
+    renderTarget._size = { width: targetWidth, height: targetHeight };
+    renderTarget._maxSize = { width: targetWidth, height: targetHeight };
+    renderTarget._minSize = { width: targetWidth, height: targetHeight };
     if (!renderTarget._frameBuffer) {
       return;
     }
     if (texture) {
-      texture._size = { width, height };
-      const gl = this.curtain.gl;
-      gl.bindTexture(gl.TEXTURE_2D, texture._sampler.texture);
-      gl.texImage2D(
-        gl.TEXTURE_2D,
-        0,
-        texture._globalParameters.internalFormat,
-        width,
-        height,
-        0,
-        texture._globalParameters.format,
-        texture._globalParameters.type,
-        null
-      );
-      this.curtain.renderer.bindFrameBuffer(renderTarget, true);
-      if (renderTarget._depth && renderTarget._depthBuffer) {
-        gl.bindRenderbuffer(gl.RENDERBUFFER, renderTarget._depthBuffer);
-        gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, width, height);
-        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, renderTarget._depthBuffer);
-      }
-      this.curtain.renderer.bindFrameBuffer(null);
+      texture._size = { width: targetWidth, height: targetHeight };
+      this.curtain.renderer.allocateRenderTarget(renderTarget);
     }
   }
   ensureRenderTargetInitialized(renderTarget, width, height) {
@@ -9108,18 +9331,14 @@ void main() {
   // Without a sourceTarget the copy reads the canvas.
   blitRenderTarget(sourceTarget, destTarget) {
     var _a, _b, _c;
-    const gl = (_a = this.curtain) == null ? void 0 : _a.gl;
-    if (!gl || typeof gl.blitFramebuffer !== "function") return;
+    const renderer = (_a = this.curtain) == null ? void 0 : _a.renderer;
+    if (!(renderer == null ? void 0 : renderer.blitRenderTarget)) return;
     const w = ((_b = sourceTarget == null ? void 0 : sourceTarget._size) == null ? void 0 : _b.width) || this.curtain.canvas.width;
     const h = ((_c = sourceTarget == null ? void 0 : sourceTarget._size) == null ? void 0 : _c.height) || this.curtain.canvas.height;
     this.ensureRenderTargetInitialized(sourceTarget, w, h);
     this.ensureRenderTargetInitialized(destTarget, w, h);
     if (sourceTarget && !sourceTarget._frameBuffer || !(destTarget == null ? void 0 : destTarget._frameBuffer)) return;
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, (sourceTarget == null ? void 0 : sourceTarget._frameBuffer) || null);
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, destTarget._frameBuffer);
-    gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+    renderer.blitRenderTarget(sourceTarget, destTarget, w, h);
   }
   // A lone element plane whose blend reads only the backdrop pixel under it can draw straight onto the
   // previous plane's output rather than copy it into a target of its own. Every plane drawing into the
@@ -9682,6 +9901,7 @@ void main() {
   }
   waitForAssetsAndDisablePlanes() {
     var _a, _b;
+    if (this.destroyed) return;
     const hasLoadingPreloads = this.local.preloadedImages && Object.values(this.local.preloadedImages).some((t) => t.loading);
     const hasLoadingAssets = this.local.suspended ? this.hasLoadsInFlight() : hasLoadingPreloads || this.layers.some(
       (layer) => layer.visible !== false && (layer.isModel && layer.isLoading() || layer.layerType === "image" && !layer.local.imageReady || layer.layerType === "text" && (!layer.local.loaded || layer.isGpuElement && !layer.htmlOnly && !layer.local.textLayoutTexture) || layer.isFlattened && (!layer.areTextAssetsReady() || !layer.areImageAssetsReady() || !layer.areModelAssetsReady()))
@@ -9726,18 +9946,17 @@ void main() {
           if (tex) tex.shouldUpdate = false;
         });
       });
-      setTimeout(() => this.disablePlanes(), 16);
+      this.disablePlanes();
       scheduleScenePrewarm();
     }
   }
   disablePlanes() {
     const items = this.getSplitOrderedItems();
-    if (!items.dynamic.length) {
-      items.static.pop();
-    }
     for (const item of items.static) {
       item.getPlanes().forEach((plane) => {
-        plane._canDraw = false;
+        if (plane.target) {
+          plane._canDraw = false;
+        }
       });
     }
   }
@@ -9902,17 +10121,19 @@ function addScene(params) {
         getCanvasScale(element, baseScale, baseDpi, breakpointWidth),
         resp.modules
       );
-      if (!isWebGL2Supported()) {
+      const webgpu = typeof params.renderer === "function" ? params.renderer : null;
+      if (!webgpu && !isWebGL2Supported()) {
         const fallbackScene = createFallbackScene({ id, element, layers });
         addTextFallbacksToScene(layers, element);
         scenes.push(fallbackScene);
         resolve(fallbackScene);
         return;
       }
-      const initialPreset = params.initialPreset || getInitialPresetFromUrl();
+      const initialVariant = params.initialVariant || params.initialPreset || getInitialVariantFromUrl();
       const initiallyInView = !!params.fixed || isElementNearViewport(element, null, 50);
       const scene = new Scene({
         id,
+        webgpu,
         fps: params.fps || options.fps || 60,
         dpi: baseDpi,
         name: options.name,
@@ -9926,7 +10147,7 @@ function addScene(params) {
         breakpoints: params.breakpoints || options.breakpoints,
         breakpointWidth,
         initialVariables: params.initialVariables,
-        initialPreset,
+        initialVariant,
         modelRenderer: params.modelRenderer,
         altText: params.altText,
         ariaLabel: params.ariaLabel,
@@ -9949,7 +10170,7 @@ function addScene(params) {
       scenes.push(scene);
       scene.layers = layers;
       scene.applyBreakpointValues(true);
-      scene.setupVariables(resp.variables, params.initialVariables, initialPreset);
+      scene.setupVariables(resp.variables, params.initialVariables, initialVariant);
       scene.preloadTextures();
       scene.setInteractiveParams(params, options);
       scene.isInView = scene.isFixed || initiallyInView;
@@ -10001,7 +10222,7 @@ function init() {
           ariaLabel: gatt(element, "data-us-arialabel"),
           fixed: gatt(element, "data-us-fixed"),
           initialVariables: parseInitialVariables(gatt(element, "data-us-vars")),
-          initialPreset: gatt(element, "data-us-preset") || getInitialPresetFromUrl(),
+          initialVariant: gatt(element, "data-us-variant") || gatt(element, "data-us-preset") || getInitialVariantFromUrl(),
           interactivity: disableMobile || disabled ? {
             mouse: {
               disableMobile,

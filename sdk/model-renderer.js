@@ -180,7 +180,7 @@ const glassFragmentShader = `
 function createGlassMaterial(layer) {
   const lightPos = layer.getProp('lightPosition');
 
-  const material = new THREE.ShaderMaterial({
+  const parameters = {
     uniforms: {
       uBackgroundTexture: { value: null },
       uEnvMap: { value: null },
@@ -206,8 +206,11 @@ function createGlassMaterial(layer) {
     extensions: {
       derivatives: true,
     },
-  });
-  return material;
+  };
+  // WebGPURenderer draws no GLSL, so three's WebGPU bundle carries this shader as a node material.
+  return THREE.GlassNodeMaterial
+    ? new THREE.GlassNodeMaterial(parameters.uniforms)
+    : new THREE.ShaderMaterial(parameters);
 }
 
 const layerStates = new WeakMap();
@@ -218,6 +221,7 @@ function getState(layer) {
       scene: null,
       camera: null,
       renderer: null,
+      target: null,
       model: null,
       ambientLight: null,
       directionalLight: null,
@@ -383,6 +387,8 @@ function loadMatcapTexture(url) {
 }
 
 function createMatcapMaterial(layer) {
+  // WebGPURenderer takes no onBeforeCompile, so three's WebGPU bundle carries this patch as a node material.
+  if (THREE.MatcapNodeMaterial) return new THREE.MatcapNodeMaterial({ color: new THREE.Color('#ffffff') });
   const material = new THREE.MeshMatcapMaterial({ color: new THREE.Color('#ffffff') });
   material.onBeforeCompile = shader => {
     shader.uniforms.uMatcapIntensity = { value: Math.max(0, layer.getProp('matcapIntensity') ?? 0.5) };
@@ -638,8 +644,21 @@ function finalizeModelSetup(state, layer) {
   layer.handleModelLoaded(state.model);
 }
 
+// A three texture sampling one of the scene's. On WebGL that's a WebGLTexture, injected into a Texture. On
+// WebGPU it's the WebGPU renderer's wrapper, whose GPUTexture an ExternalTexture samples. three can't
+// repoint one, so a target resized onto a new GPUTexture takes a new one, and since disposing one destroys
+// the scene's texture, none are disposed.
+function wrapSceneTexture(state, source) {
+  if (state.target) return new THREE.ExternalTexture(source.texture);
+  const texture = new THREE.Texture();
+  const props = state.renderer.properties.get(texture);
+  props.__webglTexture = source;
+  props.__webglInit = true;
+  return texture;
+}
+
 function updateEnvMapFromWebGL(state, gl, webglTexture, width, height, intensity) {
-  if (!webglTexture || !gl) {
+  if (!webglTexture) {
     state.model?.userData.materials?.forEach(m => {
       if (m.envMap) {
         m.envMap = null;
@@ -648,9 +667,10 @@ function updateEnvMapFromWebGL(state, gl, webglTexture, width, height, intensity
     });
     return;
   }
+  if (state.target && state.envMap?.sourceTexture !== webglTexture.texture) state.envMap = null;
 
   if (!state.envMap) {
-    state.envMap = new THREE.Texture();
+    state.envMap = wrapSceneTexture(state, webglTexture);
     state.envMap.mapping = THREE.EquirectangularReflectionMapping;
     state.envMap.colorSpace = THREE.SRGBColorSpace;
     state.envMap.minFilter = THREE.LinearFilter;
@@ -658,10 +678,6 @@ function updateEnvMapFromWebGL(state, gl, webglTexture, width, height, intensity
     state.envMap.generateMipmaps = false;
     state.envMap.flipY = false;
     state.envMap.image = { width, height };
-
-    const props = state.renderer.properties.get(state.envMap);
-    props.__webglTexture = webglTexture;
-    props.__webglInit = true;
 
     const info = state.renderer.info.memory;
     if (info) info.textures++;
@@ -679,9 +695,12 @@ function updateEnvMapFromWebGL(state, gl, webglTexture, width, height, intensity
 
 function updateBackgroundTexture(state, bgTextureInfo, width, height) {
   if (!bgTextureInfo || !bgTextureInfo.webglTexture) return;
+  if (state.target && state.backgroundTexture?.sourceTexture !== bgTextureInfo.webglTexture.texture) {
+    state.backgroundTexture = null;
+  }
 
   if (!state.backgroundTexture) {
-    state.backgroundTexture = new THREE.Texture();
+    state.backgroundTexture = wrapSceneTexture(state, bgTextureInfo.webglTexture);
     state.backgroundTexture.minFilter = THREE.LinearFilter;
     state.backgroundTexture.magFilter = THREE.LinearFilter;
     state.backgroundTexture.wrapS = THREE.ClampToEdgeWrapping;
@@ -689,11 +708,7 @@ function updateBackgroundTexture(state, bgTextureInfo, width, height) {
     state.backgroundTexture.generateMipmaps = false;
     state.backgroundTexture.flipY = false;
     state.backgroundTexture.image = { width, height };
-
-    const props = state.renderer.properties.get(state.backgroundTexture);
-    props.__webglTexture = bgTextureInfo.webglTexture;
-    props.__webglInit = true;
-  } else {
+  } else if (!state.target) {
     const props = state.renderer.properties.get(state.backgroundTexture);
     if (props.__webglTexture !== bgTextureInfo.webglTexture) {
       props.__webglTexture = bgTextureInfo.webglTexture;
@@ -704,6 +719,9 @@ function updateBackgroundTexture(state, bgTextureInfo, width, height) {
   }
 }
 
+// ctx is the scene's WebGL context, or on WebGPU the scene's renderer, for its device and canvas. There
+// three draws into a target of its own, whose texture draw() returns for the host to copy into the
+// layer's, and initialize resolves once the renderer has.
 export function initialize(ctx, layer) {
   const state = getState(layer);
   const w = ctx.canvas ? ctx.canvas.width : ctx.drawingBufferWidth;
@@ -714,15 +732,24 @@ export function initialize(ctx, layer) {
   state.camera = new THREE.PerspectiveCamera(35, w / h, 0.1, 100);
   state.camera.position.set(0, 0, 5);
 
-  state.renderer = new THREE.WebGLRenderer({
-    canvas: ctx.canvas,
-    context: ctx,
-    alpha: true,
-    preserveDrawingBuffer: false,
-    premultipliedAlpha: true,
-    logarithmicDepthBuffer: true,
-    antialias: layer.quality === 'high',
-  });
+  if (THREE.WebGPURenderer) {
+    const antialias = layer.quality === 'high';
+    state.renderer = new THREE.WebGPURenderer({ device: ctx.device, logarithmicDepthBuffer: true, antialias });
+    state.target = new THREE.RenderTarget(w, h, { samples: antialias ? 4 : 0 });
+    state.renderer.setRenderTarget(state.target);
+    // Tone mapping and the output color space apply to the output target only.
+    state.renderer.setOutputRenderTarget(state.target);
+  } else {
+    state.renderer = new THREE.WebGLRenderer({
+      canvas: ctx.canvas,
+      context: ctx,
+      alpha: true,
+      preserveDrawingBuffer: false,
+      premultipliedAlpha: true,
+      logarithmicDepthBuffer: true,
+      antialias: layer.quality === 'high',
+    });
+  }
   state.renderer.setClearColor(0x000000, 0);
   state.renderer.outputColorSpace = THREE.SRGBColorSpace;
   applyQualitySettings(state, layer.quality === 'high');
@@ -730,6 +757,7 @@ export function initialize(ctx, layer) {
   state.renderer.setPixelRatio(1);
   state.renderer.setSize(w, h, false);
   syncSceneLights(state, layer, getMaterialMode(layer));
+  if (state.target) return state.renderer.init();
 }
 
 export function loadModel(layer) {
@@ -943,7 +971,10 @@ export function draw(ctx, t, layer) {
   const state = getState(layer);
   if (!layer.local.modelLoaded) return;
 
-  if (!state.renderer || !state.renderer.getContext() || state.renderer.getContext().isContextLost()) {
+  if (
+    !state.renderer ||
+    (state.renderer.isWebGLRenderer && (!state.renderer.getContext() || state.renderer.getContext().isContextLost()))
+  ) {
     console.warn('Three.js renderer context lost, reinitializing...');
     layer.local.initialized = false;
     return;
@@ -977,7 +1008,8 @@ export function draw(ctx, t, layer) {
     const envTexture = layer.local.envTexture;
     const intensityChanged = state.model?.userData.lastEnvMapIntensity !== environmentMapIntensity;
 
-    if (envTexture && (intensityChanged || !state.envMap)) {
+    // On WebGPU every frame, to follow a resized target onto its new GPUTexture.
+    if (envTexture && (intensityChanged || !state.envMap || state.target)) {
       updateEnvMapFromWebGL(
         state,
         envTexture.gl,
@@ -1028,6 +1060,7 @@ export function draw(ctx, t, layer) {
     state.camera.aspect = w / h;
     state.camera.updateProjectionMatrix();
     state.renderer.setSize(w, h, false);
+    state.target?.setSize(w, h);
     state.camera.userData.dim = { w, h };
   }
 
@@ -1427,8 +1460,15 @@ export function draw(ctx, t, layer) {
     }
   }
 
+  if (state.target) {
+    // three's WebGPU build tone maps and encodes the whole frame in an output pass, which the GLSL glass
+    // shader skips, so glass draws unconverted there.
+    applyQualitySettings(state, layer.quality === 'high' && !isGlassMode);
+    state.renderer.outputColorSpace = isGlassMode ? THREE.LinearSRGBColorSpace : THREE.SRGBColorSpace;
+  }
   state.renderer.render(state.scene, state.camera);
   if (state.renderer.resetState) state.renderer.resetState();
+  return state.target && state.renderer.backend.get(state.target.texture).texture;
 }
 
 export function dispose(layer) {
@@ -1459,7 +1499,7 @@ export function dispose(layer) {
   }
 
   if (state.envMap) {
-    state.envMap.dispose();
+    if (!state.envMap.isExternalTexture) state.envMap.dispose();
     state.envMap = null;
   }
 
@@ -1485,7 +1525,7 @@ export function dispose(layer) {
     if (props) {
       props.__webglTexture = null;
     }
-    state.backgroundTexture.dispose();
+    if (!state.backgroundTexture.isExternalTexture) state.backgroundTexture.dispose();
     state.backgroundTexture = null;
   }
 
@@ -1505,6 +1545,7 @@ export function dispose(layer) {
   }
 
   if (state.renderer) {
+    state.target?.dispose();
     state.renderer.dispose();
     state.renderer = null;
   }
