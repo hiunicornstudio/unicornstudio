@@ -417,6 +417,9 @@ const curtainsLite = {};
           this._stopVideoFrameUpdates();
           if (!this.renderer || !this._sampler.texture || this._copiedFrom) return;
           this.renderer.deleteTexture(this);
+          this._sampler.texture = null;
+          this._canDraw = false;
+          this._uploaded = false;
         }
       }
     ]);
@@ -1762,6 +1765,10 @@ const curtainsLite = {};
             }
             bitmapEntry.promise.then(
               function(bitmap) {
+                if (_this8.bitmaps.get(src) !== bitmapEntry) {
+                  _this8.loadImage(src, options, onSuccess, onError);
+                  return;
+                }
                 bitmapEntry.bitmap = bitmap;
                 buildTexture(bitmap);
               },
@@ -2292,10 +2299,18 @@ async function decodePngRgba(bytes) {
   return { width, height, data: rgba };
 }
 async function loadPngRgba(src) {
+  let fetchError = null;
   if (typeof fetch === "function" && typeof DecompressionStream === "function") {
-    const response = await fetch(src);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return decodePngRgba(new Uint8Array(await response.arrayBuffer()));
+    try {
+      const response = await fetch(src);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return await decodePngRgba(new Uint8Array(await response.arrayBuffer()));
+    } catch (error) {
+      fetchError = error;
+    }
+  }
+  if (typeof Image === "undefined" || typeof document === "undefined") {
+    throw fetchError || new Error("image decoding unavailable");
   }
   return new Promise((resolve, reject) => {
     const image = new Image();
@@ -2314,7 +2329,7 @@ async function loadPngRgba(src) {
         reject(error);
       }
     };
-    image.onerror = () => reject(new Error("image load failed"));
+    image.onerror = () => reject(fetchError || new Error("image load failed"));
     image.src = src;
   });
 }
@@ -2533,6 +2548,11 @@ const ANCHOR_POINTS = [
   "leftCenter",
   "center"
 ];
+const TEXT_ALIGNS = ["left", "center", "right"];
+const STRING_OUTPUT_OPTIONS = {
+  anchorPoint: ANCHOR_POINTS,
+  textAlign: TEXT_ALIGNS
+};
 const CENTER_ANCHOR_INDEX = ANCHOR_POINTS.indexOf("center");
 function normalizeAnchorIndex(anchorPoint) {
   if (Number.isInteger(anchorPoint) && anchorPoint >= 0 && anchorPoint < ANCHOR_POINTS.length) {
@@ -2870,8 +2890,8 @@ function inferBoundVariableValidation(layer, target) {
   const property = (_a = getLayerProperties(layer)) == null ? void 0 : _a[target];
   if (!property) return void 0;
   const output = normalizeNumberOutput(getBoundPropertyOutput(layer, property));
-  if (output === "anchorPoint") {
-    return { output, options: [...ANCHOR_POINTS] };
+  if (STRING_OUTPUT_OPTIONS[output]) {
+    return { output, options: [...STRING_OUTPUT_OPTIONS[output]] };
   }
   return output ? { output } : void 0;
 }
@@ -2879,7 +2899,7 @@ function isVariableOutputCompatibleWithTarget(definition, layer, target) {
   var _a, _b;
   const variableOutput = normalizeNumberOutput((_a = definition == null ? void 0 : definition.validation) == null ? void 0 : _a.output);
   const targetOutput = normalizeNumberOutput((_b = inferBoundVariableValidation(layer, target)) == null ? void 0 : _b.output);
-  if (variableOutput === "anchorPoint" || targetOutput === "anchorPoint") {
+  if (STRING_OUTPUT_OPTIONS[variableOutput] || STRING_OUTPUT_OPTIONS[targetOutput]) {
     return variableOutput === targetOutput;
   }
   if (!variableOutput || !targetOutput) return true;
@@ -3033,7 +3053,8 @@ function normalizeVariables(value = {}) {
       description: definition.description || "",
       validation: definition.validation || {},
       // The shared variable a scene variable links to. defaultValue keeps its value.
-      ...definition.ref ? { ref: definition.ref } : {}
+      ...definition.ref ? { ref: definition.ref } : {},
+      ...definition.shared ? { shared: true } : {}
     };
   }).filter(Boolean) : [];
   const bindings = Array.isArray(value.bindings) ? value.bindings.map((binding) => {
@@ -3152,7 +3173,8 @@ class VariablesManager {
       type: options.type || inferVariableType(options.defaultValue),
       defaultValue: cloneValue(options.defaultValue),
       description: options.description || "",
-      validation: options.validation || {}
+      validation: options.validation || {},
+      ...options.shared ? { shared: true } : {}
     };
     setDefinitionRef(definition, options.ref);
     this.state.definitions.push(definition);
@@ -3238,8 +3260,19 @@ class VariablesManager {
       (_a = this.warn) == null ? void 0 : _a.call(this, `Unknown Unicorn Studio variant "${idOrName}".`);
       return [];
     }
+    const presetValues = preset.values || {};
     const changed = [];
-    Object.entries(preset.values || {}).forEach(([variableId, value]) => {
+    if (!options.persistDefault) {
+      this.state.definitions.forEach((definition) => {
+        if (definition.shared) return;
+        if (Object.prototype.hasOwnProperty.call(presetValues, definition.id)) return;
+        if (JSON.stringify(this.values[definition.name]) === JSON.stringify(definition.defaultValue)) return;
+        if (this.setValue(definition.name, definition.defaultValue, { persistDefault: false, notify: false })) {
+          changed.push(definition.name);
+        }
+      });
+    }
+    Object.entries(presetValues).forEach(([variableId, value]) => {
       var _a2, _b;
       const definition = this.getDefinition(variableId);
       if (!definition) {
@@ -3372,6 +3405,13 @@ class VariablesManager {
     definition.validation = nextDefinition.validation;
     if (Object.prototype.hasOwnProperty.call(options, "ref")) {
       setDefinitionRef(definition, options.ref);
+    }
+    if (Object.prototype.hasOwnProperty.call(options, "shared")) {
+      if (options.shared) {
+        definition.shared = true;
+      } else {
+        delete definition.shared;
+      }
     }
     if (hasDefaultValue) {
       definition.defaultValue = cloneValue(normalized.value);
@@ -4110,7 +4150,7 @@ const DEFAULT_STATE_MOUSE = {
 };
 const ANIMATABLE_LIGHT_COLOR_PROPS = ["lightColor", "ambientLightColor", "fillLightColor"];
 const TEXT_LAYOUT_PROPS = ["left", "top", "width", "height", "fontSize", "lineHeight", "letterSpacing", "rotation"];
-let version = "2.6.2";
+let version = "2.6.3";
 function getNativeScrollTop() {
   return window.scrollY || window.pageYOffset || 0;
 }
@@ -7940,6 +7980,12 @@ class Scene {
     }
     if (shouldRender && this.curtain && this.local.assetsReady) {
       if (sizeChanged || breakpointChanged) {
+        if (this.hasLoadingAssets()) {
+          this.curtain.planes.forEach((plane) => {
+            plane._canDraw = true;
+          });
+          this.renderFrame();
+        }
         this.waitForAssetsAndDisablePlanes();
       } else if (!this.rendering) {
         this.renderFrame();
@@ -9899,14 +9945,16 @@ void main() {
     this.waitForAssetsAndDisablePlanes();
     renderScenes();
   }
+  hasLoadingAssets() {
+    const hasLoadingPreloads = this.local.preloadedImages && Object.values(this.local.preloadedImages).some((t) => t.loading);
+    return this.local.suspended ? this.hasLoadsInFlight() : hasLoadingPreloads || this.layers.some(
+      (layer) => layer.visible !== false && (layer.isModel && layer.isLoading() || layer.layerType === "image" && !layer.local.imageReady || layer.layerType === "text" && (!layer.local.loaded || layer.isGpuElement && !layer.htmlOnly && !layer.local.textLayoutTexture) || layer.isFlattened && (!layer.areTextAssetsReady() || !layer.areImageAssetsReady() || !layer.areModelAssetsReady()))
+    );
+  }
   waitForAssetsAndDisablePlanes() {
     var _a, _b;
     if (this.destroyed) return;
-    const hasLoadingPreloads = this.local.preloadedImages && Object.values(this.local.preloadedImages).some((t) => t.loading);
-    const hasLoadingAssets = this.local.suspended ? this.hasLoadsInFlight() : hasLoadingPreloads || this.layers.some(
-      (layer) => layer.visible !== false && (layer.isModel && layer.isLoading() || layer.layerType === "image" && !layer.local.imageReady || layer.layerType === "text" && (!layer.local.loaded || layer.isGpuElement && !layer.htmlOnly && !layer.local.textLayoutTexture) || layer.isFlattened && (!layer.areTextAssetsReady() || !layer.areImageAssetsReady() || !layer.areModelAssetsReady()))
-    );
-    if (hasLoadingAssets) {
+    if (this.hasLoadingAssets()) {
       setTimeout(() => this.waitForAssetsAndDisablePlanes(), 32);
     } else {
       this.layers.filter((n) => n.preloadedCanvasTexture).forEach((item) => {
