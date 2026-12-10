@@ -11,8 +11,8 @@ const app = resolve(root, process.argv[2] ?? '../unicorn-studio-2.0');
 const files = {
   // Built by `npm run build:lib:lite`.
   'public/unicornStudio.es.js': 'sdk/unicornStudio.js',
-  // Source: it is already an ES module, and imports ./three-bundle.js.
-  'src/lib/extensions/model-renderer.js': 'sdk/model-renderer.js',
+  // Built by `npm run build:extensions`: inlines model-renderer-core.js and imports ./three-bundle.js.
+  'cdn-build/extensions/model-renderer.js': 'sdk/model-renderer.js',
   // Built by `npm run build:three`.
   'public/extensions/three-bundle.js': 'sdk/three-bundle.js',
 };
@@ -20,7 +20,10 @@ const files = {
 for (const [from, to] of Object.entries(files)) copyFileSync(resolve(app, from), resolve(root, to));
 
 const { version } = JSON.parse(readFileSync(resolve(root, 'package.json')));
-const sdkVersion = readFileSync(resolve(root, 'sdk/unicornStudio.js'), 'utf8').match(/^let version = "(.+)";$/m)?.[1];
+const sdkSource = readFileSync(resolve(root, 'sdk/unicornStudio.js'), 'utf8');
+const versionAlias = sdkSource.match(/export\s*\{[^}]*\b([A-Za-z_$][\w$]*)\s+as\s+version\b[^}]*\}/)?.[1];
+const versionId = (versionAlias || 'version').replace(/\$/g, '\\$');
+const sdkVersion = sdkSource.match(new RegExp(`(?:^|[,;\\s])${versionId}\\s*=\\s*["']([^"']+)["']`, 'm'))?.[1];
 
 if (sdkVersion !== version) {
   console.error(
