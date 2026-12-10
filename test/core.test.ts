@@ -18,7 +18,10 @@ afterEach(() => {
 
 test('the bundled SDK is the package version', () => {
   const sdk = readFileSync('sdk/unicornStudio.js', 'utf8');
-  expect(sdk).toContain(`let version = "${pkg.version}";`);
+  const alias = sdk.match(/export\s*\{[^}]*\b([A-Za-z_$][\w$]*)\s+as\s+version\b[^}]*\}/)?.[1];
+  const id = (alias || 'version').replace(/\$/g, '\\$');
+  const sdkVersion = sdk.match(new RegExp(`(?:^|[,;\\s])${id}\\s*=\\s*["']([^"']+)["']`, 'm'))?.[1];
+  expect(sdkVersion).toBe(pkg.version);
 });
 
 test('creates the scene with the bundled SDK, on the element, with the default options', async () => {
